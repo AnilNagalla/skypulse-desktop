@@ -49,7 +49,7 @@ const TOP_TABS = [
   { id: 'all', label: 'All', icon: Layers },
   { id: 'flights', label: 'Flights', icon: Plane },
   { id: 'vessels', label: 'Ships & Navy', icon: Ship },
-  { id: 'rail', label: 'Railways', icon: TrainFront },
+  { id: 'rail', label: 'Rail & Metros', icon: TrainFront },
 ];
 
 export default function App() {
@@ -314,6 +314,130 @@ export default function App() {
           : 'CONNECTING…';
   const sourceClass = source === 'simulated' ? 'pill-amber' : source === 'connecting' ? 'pill-muted' : 'pill-live';
 
+  // Dynamic live summaries for the top KPI bar & contextual sub-section line
+  const flightSummary = useMemo(() => {
+    const total = filteredFlights.length;
+    let airborne = 0;
+    let onGround = 0;
+    let delayed = 0;
+    let military = 0;
+    const airlines = new Set();
+    const countries = new Set();
+    for (const f of filteredFlights) {
+      if (f.onGround) onGround++;
+      else airborne++;
+      if (f.isMilitary) military++;
+      if (/delay|late/i.test(f.delayStatus || '')) delayed++;
+      if (f.airlineName) airlines.add(f.airlineName);
+      if (f.country) countries.add(f.country);
+    }
+    const onTime = Math.max(0, total - delayed);
+    return {
+      total,
+      airborne,
+      onGround,
+      onTime,
+      delayed,
+      onTimePct: total > 0 ? Math.round((onTime / total) * 100) : 0,
+      military,
+      airlines: airlines.size,
+      countries: countries.size,
+    };
+  }, [filteredFlights]);
+
+  const vesselSummary = useMemo(() => {
+    const total = filteredVessels.length;
+    const navy = filteredVessels.filter((v) => v.isNavy).length;
+    const commercial = total - navy;
+    const countries = new Set(filteredVessels.map((v) => v.country).filter(Boolean)).size;
+    return { total, commercial, navy, lanes: shippingLanes.length, countries };
+  }, [filteredVessels, shippingLanes]);
+
+  const railSummary = useMemo(() => {
+    const total = filteredTrains.length;
+    const metros = filteredTrains.filter((t) => /metro|subway|rapid/i.test(t.category || '')).length;
+    const intercity = total - metros;
+    const delayed = filteredTrains.filter((t) => (t.delayMinutes || 0) > 0).length;
+    const onTime = Math.max(0, total - delayed);
+    const corridors = new Set(filteredTrains.map((t) => t.corridorId)).size;
+    const countries = new Set(filteredTrains.map((t) => t.country).filter(Boolean)).size;
+    return {
+      total,
+      metros,
+      intercity,
+      onTime,
+      delayed,
+      onTimePct: total > 0 ? Math.round((onTime / total) * 100) : 0,
+      corridors,
+      countries,
+    };
+  }, [filteredTrains]);
+
+  const summaryItems = useMemo(() => {
+    if (activeTab === 'flights') {
+      return [
+        { label: 'In the Air', value: flightSummary.airborne, cls: 'sky' },
+        { label: 'On Time', value: `${flightSummary.onTime} (${flightSummary.onTimePct}%)`, cls: 'pos' },
+        { label: 'Delayed', value: flightSummary.delayed, cls: 'warn' },
+        { label: 'On Ground', value: flightSummary.onGround, cls: '' },
+        { label: 'Gov / Mil', value: flightSummary.military, cls: 'violet' },
+        { label: 'Airlines', value: flightSummary.airlines, cls: '' },
+        { label: 'Countries', value: flightSummary.countries, cls: '' },
+      ];
+    }
+    if (activeTab === 'vessels') {
+      return [
+        { label: 'Total Vessels', value: vesselSummary.total, cls: 'teal' },
+        { label: 'Commercial', value: vesselSummary.commercial, cls: '' },
+        { label: 'Naval Fleet', value: vesselSummary.navy, cls: 'violet' },
+        { label: 'Underway', value: vesselSummary.total, cls: 'pos' },
+        { label: 'Ocean Lanes', value: vesselSummary.lanes, cls: '' },
+        { label: 'Flag States', value: vesselSummary.countries, cls: '' },
+      ];
+    }
+    if (activeTab === 'rail') {
+      return [
+        { label: 'Active Trains', value: railSummary.total, cls: 'warn' },
+        { label: 'Metros', value: railSummary.metros, cls: 'sky' },
+        { label: 'HSR / Intercity', value: railSummary.intercity, cls: '' },
+        { label: 'On Time', value: `${railSummary.onTime} (${railSummary.onTimePct}%)`, cls: 'pos' },
+        { label: 'Delayed', value: railSummary.delayed, cls: 'warn' },
+        { label: 'Corridors', value: railSummary.corridors, cls: '' },
+        { label: 'Countries', value: railSummary.countries, cls: '' },
+      ];
+    }
+    // 'all' tab
+    return [
+      { label: 'Total Active', value: flightSummary.total + vesselSummary.total + railSummary.total, cls: 'sky' },
+      { label: 'In the Air', value: flightSummary.airborne, cls: 'sky' },
+      { label: 'Flights On Time', value: flightSummary.onTime, cls: 'pos' },
+      { label: 'Flights Delayed', value: flightSummary.delayed, cls: 'warn' },
+      { label: 'Ships & Navy', value: `${vesselSummary.total} (${vesselSummary.navy} navy)`, cls: 'teal' },
+      { label: 'Rail & Metros', value: `${railSummary.total} (${railSummary.metros} metro)`, cls: 'warn' },
+      { label: 'Countries', value: countriesList.length, cls: '' },
+    ];
+  }, [activeTab, flightSummary, vesselSummary, railSummary, countriesList.length]);
+
+  const summarySubline = useMemo(() => {
+    const regionTxt = regionFilter !== 'World' ? ` · Region: ${regionFilter}` : '';
+    const selTxt = selectedFlight
+      ? ` · Selected: ${selectedFlight.flightNumber || selectedFlight.callsign} (${selectedFlight.airlineName})`
+      : selectedEntity
+        ? ` · Selected: ${selectedEntity.name || selectedEntity.trainNumber}`
+        : '';
+
+    if (activeTab === 'flights') {
+      return `Flights Summary — ${flightSummary.airborne} airborne, ${flightSummary.onTime} on time (${flightSummary.onTimePct}%), ${flightSummary.delayed} delayed across ${flightSummary.airlines} airlines & ${flightSummary.countries} countries${regionTxt}${selTxt}`;
+    }
+    if (activeTab === 'vessels') {
+      return `Ships & Navy Summary — ${vesselSummary.commercial} commercial vessels + ${vesselSummary.navy} naval fleet ships underway across ${vesselSummary.lanes} global ocean shipping lanes${regionTxt}${selTxt}`;
+    }
+    if (activeTab === 'rail') {
+      return `Rail & Metros Summary — ${railSummary.total} live trains across ${railSummary.corridors} corridors (includes ${railSummary.metros} metro lines in India, London, Italy, Europe & worldwide) · OpenRailwayMap real tracks active on 2D maps${regionTxt}${selTxt}`;
+    }
+    return `Unified Air · Sea · Rail — ${flightSummary.airborne} flights airborne (${flightSummary.onTime} on time, ${flightSummary.delayed} delayed) · ${vesselSummary.total} ships & navy · ${railSummary.total} trains & metros${regionTxt}${selTxt}`;
+  }, [activeTab, flightSummary, vesselSummary, railSummary, regionFilter, selectedFlight, selectedEntity]);
+
   return (
     <div className="app-shell">
       {/* Top Bar with Domain Switcher Tabs */}
@@ -330,7 +454,7 @@ export default function App() {
           </span>
         </div>
 
-        {/* Top Domain Tabs: All | Flights | Ships & Navy | Railways */}
+        {/* Top Domain Tabs: All | Flights | Ships & Navy | Rail & Metros */}
         <nav className="top-tabs">
           {TOP_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -376,6 +500,19 @@ export default function App() {
           )}
         </div>
       </header>
+
+      {/* Dynamic Summary Bar + Contextual Sub-Section Line */}
+      <section className="summary-strip glass">
+        <div className="summary-kpis">
+          {summaryItems.map((it) => (
+            <div className="summary-kpi" key={it.label}>
+              <span className="summary-label">{it.label}</span>
+              <span className={`summary-val mono ${it.cls}`}>{it.value}</span>
+            </div>
+          ))}
+        </div>
+        <div className="summary-subline mono">{summarySubline}</div>
+      </section>
 
       {/* Main Radar Stage */}
       <main className="radar-stage">
