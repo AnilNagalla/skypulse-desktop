@@ -143,50 +143,67 @@ export default function FlightInspector({
         </div>
 
         {/* Route Card */}
-        <div className="insp-card">
-          <div className="route-row">
-            <div className="airport-col">
-              <div className="airport-code mono">{origin?.iata || 'DEP'}</div>
-              <div className="airport-city" title={origin?.city || ''}>{origin?.city || 'Origin pending'}</div>
-            </div>
-            <div className="route-center">
-              <div className="route-track">
-                <div className="route-fill" style={{ width: `${progress}%` }} />
-                <Plane
-                  size={14}
-                  className="route-plane-dot"
-                  style={{ left: `${progress}%` }}
-                />
+        {(() => {
+          const vr = flight.verticalRateFpm ?? 0;
+          const alt = flight.altitudeFt ?? 0;
+          let routePhase = delay.flightPhase || 'En Route';
+          let planeRotateDeg = 90; // flat right = cruising / level
+          if (flight.onGround) {
+            routePhase = flight.speedKts > 20 ? 'Taxi / Takeoff' : 'At Gate';
+            planeRotateDeg = flight.speedKts > 20 ? 78 : 90;
+          } else if (alt > 0 && alt < 6000 && vr < -250) {
+            routePhase = 'Landing / Approach';
+            planeRotateDeg = 115; // nose down
+          } else if (vr < -350) {
+            routePhase = 'Descending';
+            planeRotateDeg = 110; // nose down
+          } else if (vr > 350 && alt < 35000) {
+            routePhase = 'Climbing';
+            planeRotateDeg = 66; // nose up
+          } else if (alt >= 25000) {
+            routePhase = 'Cruising Altitude';
+            planeRotateDeg = 90; // flat
+          }
+
+          return (
+            <div className="insp-card route-card">
+              <div className="route-row">
+                <div className="airport-col">
+                  <div className="airport-code mono">{origin?.iata || 'DEP'}</div>
+                  <div className="airport-city" title={origin?.city || ''}>{origin?.city || 'Origin pending'}</div>
+                </div>
+                <div className="route-center">
+                  <div className="route-track">
+                    <div className="route-fill" style={{ width: `${progress}%` }} />
+                    <Plane
+                      size={14}
+                      className="route-plane-dot"
+                      style={{
+                        left: `${progress}%`,
+                        transform: `translate(-50%, -50%) rotate(${planeRotateDeg}deg)`,
+                      }}
+                    />
+                  </div>
+                  <div className="route-meta mono">{routePhase}</div>
+                </div>
+                <div className="airport-col right">
+                  <div className="airport-code mono">{dest?.iata || 'ARR'}</div>
+                  <div className="airport-city" title={dest?.city || ''}>{dest?.city || 'Destination pending'}</div>
+                </div>
               </div>
-              <div className="route-meta mono">
-                {(() => {
-                  if (flight.onGround) return flight.speedKts > 20 ? 'Taxi / Takeoff' : 'At Gate';
-                  const vr = flight.verticalRateFpm ?? 0;
-                  const alt = flight.altitudeFt ?? 0;
-                  if (alt > 0 && alt < 6000 && vr < -250) return 'Landing / Approach';
-                  if (vr < -450) return 'Descending';
-                  if (vr > 450 && alt < 25000) return 'Climbing';
-                  if (alt >= 25000) return 'Cruising Altitude';
-                  return delay.flightPhase || 'En Route';
-                })()}
-              </div>
+              {(origin?.name || dest?.name) && (
+                <div className="route-airport-names">
+                  <span className="airport-name-item" title={origin?.name || origin?.city || ''}>
+                    {origin?.name || origin?.city || ''}
+                  </span>
+                  <span className="airport-name-item right" title={dest?.name || dest?.city || ''}>
+                    {dest?.name || dest?.city || ''}
+                  </span>
+                </div>
+              )}
             </div>
-            <div className="airport-col right">
-              <div className="airport-code mono">{dest?.iata || 'ARR'}</div>
-              <div className="airport-city" title={dest?.city || ''}>{dest?.city || 'Destination pending'}</div>
-            </div>
-          </div>
-          {(origin?.name || dest?.name) && (
-            <div className="route-airport-names">
-              <span className="airport-name-item" title={origin?.name || origin?.city || ''}>
-                {origin?.name || origin?.city || ''}
-              </span>
-              <span className="airport-name-item right" title={dest?.name || dest?.city || ''}>
-                {dest?.name || dest?.city || ''}
-              </span>
-            </div>
-          )}
-        </div>
+          );
+        })()}
 
         {/* Total Flight Time & Schedule Times (ABOVE Live Telemetry) */}
         <div className="insp-section-title">

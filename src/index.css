@@ -552,24 +552,26 @@ body {
 }
 
 /* Route Progress */
-.route-row { display: flex; align-items: center; gap: 10px; }
-.airport-col { min-width: 72px; }
+.route-card { padding: 8px 10px; }
+.route-row { display: flex; align-items: center; gap: 8px; }
+.airport-col { min-width: 64px; }
 .airport-col.right { text-align: right; }
-.airport-code { font-size: 18px; font-weight: 700; color: #f8fafc; }
-.airport-city { font-size: 10.5px; color: var(--text-secondary); }
+.airport-code { font-size: 16.5px; font-weight: 700; color: #f8fafc; line-height: 1.05; }
+.airport-city { font-size: 10px; color: var(--text-secondary); line-height: 1.2; }
 .route-center { flex: 1; text-align: center; }
 .route-airport-names {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
-  padding-top: 6px;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 4px;
   border-top: 1px solid rgba(148, 163, 184, 0.12);
 }
 .airport-name-item {
   flex: 1;
   min-width: 0;
-  font-size: 9.5px;
+  font-size: 9.2px;
+  line-height: 1.2;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -581,17 +583,17 @@ body {
   height: 3px;
   border-radius: 99px;
   background: rgba(148, 163, 184, 0.25);
-  margin: 10px 0 7px;
+  margin: 7px 0 4px;
 }
 .route-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #34d399, #38bdf8); }
 .route-plane-dot {
   position: absolute;
   top: 50%;
-  transform: translate(-50%, -50%) rotate(90deg);
   color: #ffffff;
   filter: drop-shadow(0 0 6px #38bdf8);
+  transition: transform 0.25s ease;
 }
-.route-meta { font-size: 10px; color: var(--text-secondary); }
+.route-meta { font-size: 9.5px; color: var(--text-secondary); line-height: 1.15; }
 
 /* Telemetry Grid */
 .telemetry-grid {
