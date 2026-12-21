@@ -11,6 +11,8 @@ import {
   formatAltitude,
 } from '../utils/flightMotion.js';
 
+import { MAJOR_CITIES } from '../data/citiesDb.js';
+
 const TILE_LAYERS = {
   dark: {
     label: 'Dark',
@@ -42,8 +44,10 @@ export default function MapRadar2D({
   railCorridors = [],
   trains = [],
   layers = { flights: true, vessels: false, rail: false },
+  showCities = true,
   selectedFlight = null,
   selectedEntity = null,
+  selectedCity = null,
   selectedRoute = null,
   followSelected = false,
   mapStyle = 'dark',
@@ -51,6 +55,7 @@ export default function MapRadar2D({
   focusTarget = null,
   onSelectFlight,
   onSelectEntity,
+  onSelectCity,
   onViewportChange,
 }) {
   const containerRef = useRef(null);
@@ -61,15 +66,15 @@ export default function MapRadar2D({
   const routeLayerRef = useRef(null);
   const infraLayerRef = useRef(null);
 
-  const stateRef = useRef({ flights, vessels, trains, layers, selectedFlight, selectedEntity, followSelected, showLabels });
+  const stateRef = useRef({ flights, vessels, trains, layers, showCities, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels });
   const hitTargetsRef = useRef([]);
 
   const [hovered, setHovered] = useState(null);
   const [cursorPos, setCursorPos] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
-    stateRef.current = { flights, vessels, trains, layers, selectedFlight, selectedEntity, followSelected, showLabels };
-  }, [flights, vessels, trains, layers, selectedFlight, selectedEntity, followSelected, showLabels]);
+    stateRef.current = { flights, vessels, trains, layers, showCities, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels };
+  }, [flights, vessels, trains, layers, showCities, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels]);
 
   useEffect(() => {
     if (!mapElRef.current || mapRef.current) return;
@@ -218,6 +223,39 @@ export default function MapRadar2D({
         const placedLabels = [];
         const size = zoom >= 7 ? 8.5 : zoom >= 5 ? 7 : 5.5;
 
+        // Major Cities (appear and become interactive when zoomed into the map!)
+        if (st.showCities && zoom >= 4) {
+          for (const city of MAJOR_CITIES) {
+            const pt = map.latLngToContainerPoint([city.lat, city.lon]);
+            if (pt.x < -30 || pt.x > w + 30 || pt.y < -30 || pt.y > h + 30) continue;
+            const isSel = st.selectedCity?.id === city.id;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, isSel ? 7 : zoom >= 6 ? 5.2 : 4, 0, Math.PI * 2);
+            ctx.fillStyle = isSel ? '#ffffff' : '#38bdf8';
+            ctx.fill();
+            ctx.lineWidth = isSel ? 2.2 : 1.4;
+            ctx.strokeStyle = isSel ? '#38bdf8' : 'rgba(5,10,20,0.92)';
+            ctx.stroke();
+
+            hitTargets.push({ x: pt.x, y: pt.y, kind: 'city', item: city });
+
+            if (isSel || zoom >= 4) {
+              const lx = pt.x + 8;
+              const ly = pt.y + 3;
+              if (isSel || !placedLabels.some((b) => Math.abs(b.x - lx) < 62 && Math.abs(b.y - ly) < 15)) {
+                placedLabels.push({ x: lx, y: ly });
+                ctx.font = isSel ? '700 11px "Inter", sans-serif' : '600 10px "Inter", sans-serif';
+                const text = `${city.name}`;
+                const tw = ctx.measureText(text).width;
+                ctx.fillStyle = isSel ? 'rgba(14, 116, 144, 0.94)' : 'rgba(5, 10, 20, 0.78)';
+                ctx.fillRect(lx - 2, ly - 9, tw + 6, 13);
+                ctx.fillStyle = isSel ? '#ffffff' : '#bae6fd';
+                ctx.fillText(text, lx + 1, ly + 1);
+              }
+            }
+          }
+        }
+
         // Vessels & Navy
         if (st.layers.vessels) {
           for (const v of st.vessels) {
@@ -359,6 +397,7 @@ export default function MapRadar2D({
   const handleClick = (e) => {
     const hit = hitTest(e.clientX, e.clientY);
     if (hit?.kind === 'flight' && onSelectFlight) onSelectFlight(hit.item);
+    else if (hit?.kind === 'city' && onSelectCity) onSelectCity(hit.item);
     else if (hit && onSelectEntity) onSelectEntity(hit.item);
   };
 
@@ -376,7 +415,7 @@ export default function MapRadar2D({
         <div
           className="radar-tooltip"
           style={{
-            left: Math.min(cursorPos.x + 14, (containerRef.current?.clientWidth || 600) - 230),
+            left: Math.min(cursorPos.x + 14, (containerRef.current?.clientWidth || 600) - 240),
             top: Math.max(12, cursorPos.y - 12),
           }}
         >
@@ -417,6 +456,23 @@ export default function MapRadar2D({
                 <span>{hovered.item.delayStatus}</span>
               </div>
               <div className="radar-tooltip-route mono">{hovered.item.origin} → {hovered.item.destination}</div>
+            </>
+          )}
+          {hovered.kind === 'city' && (
+            <>
+              <div className="radar-tooltip-top">
+                <span className="bold">{hovered.item.flag} {hovered.item.name}</span>
+                <span style={{ color: '#94a3b8', fontSize: 10 }}>{hovered.item.country}</span>
+              </div>
+              <div className="radar-tooltip-meta">
+                <span>Pop: {hovered.item.population}</span>
+              </div>
+              <div className="radar-tooltip-route">
+                {hovered.item.languages.split(',')[0]} · Formed: {hovered.item.founded.split('(')[0].trim()}
+              </div>
+              <div style={{ fontSize: 10, color: '#cbd5e1', marginTop: 3 }}>
+                {(hovered.item.famousFor || []).slice(0, 3).join(' · ')}
+              </div>
             </>
           )}
         </div>

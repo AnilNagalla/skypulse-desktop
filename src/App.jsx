@@ -17,11 +17,13 @@ import {
   Layers,
   Satellite,
   Shield,
+  MapPin,
 } from 'lucide-react';
 import GlobeRadar3D from './components/GlobeRadar3D.jsx';
 import MapRadar2D from './components/MapRadar2D.jsx';
 import FlightInspector from './components/FlightInspector.jsx';
 import EntityInspector from './components/EntityInspector.jsx';
+import CityInspector from './components/CityInspector.jsx';
 import { formatAltitude } from './utils/flightMotion.js';
 
 const QUICK_REGIONS = [
@@ -83,6 +85,7 @@ export default function App() {
   const [viewOption, setViewOption] = useState('globe');
   const [autoRotate, setAutoRotate] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
+  const [showCities, setShowCities] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
 
@@ -96,6 +99,7 @@ export default function App() {
   const [selectedFlight, setSelectedFlight] = useState(null);
   const [selectedDetails, setSelectedDetails] = useState(null);
   const [selectedEntity, setSelectedEntity] = useState(null); // vessel or rail
+  const [selectedCity, setSelectedCity] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [followSelected, setFollowSelected] = useState(false);
   const [focusTarget, setFocusTarget] = useState(null);
@@ -229,6 +233,7 @@ export default function App() {
   const handleSelectFlight = useCallback(async (flight) => {
     if (!flight) return;
     setSelectedEntity(null);
+    setSelectedCity(null);
     setSelectedFlight(flight);
     setSelectedDetails(null);
     setDetailsLoading(true);
@@ -245,9 +250,19 @@ export default function App() {
   const handleSelectEntity = useCallback((entity) => {
     setSelectedFlight(null);
     setSelectedDetails(null);
+    setSelectedCity(null);
     setFollowSelected(false);
     setAutoRotate(false);
     setSelectedEntity(entity);
+  }, []);
+
+  const handleSelectCity = useCallback((city) => {
+    setSelectedFlight(null);
+    setSelectedDetails(null);
+    setSelectedEntity(null);
+    setFollowSelected(false);
+    setAutoRotate(false);
+    setSelectedCity(city);
   }, []);
 
   const jumpToRegion = (region) => {
@@ -545,8 +560,10 @@ export default function App() {
             railCorridors={railCorridors}
             trains={filteredTrains}
             layers={layers}
+            showCities={showCities}
             selectedFlight={selectedFlight}
             selectedEntity={selectedEntity}
+            selectedCity={selectedCity}
             selectedRoute={activeRoute}
             followSelected={followSelected}
             autoRotate={autoRotate}
@@ -554,6 +571,7 @@ export default function App() {
             focusTarget={focusTarget}
             onSelectFlight={handleSelectFlight}
             onSelectEntity={handleSelectEntity}
+            onSelectCity={handleSelectCity}
             onViewportChange={handleViewportChange}
           />
         ) : (
@@ -564,8 +582,10 @@ export default function App() {
             railCorridors={railCorridors}
             trains={filteredTrains}
             layers={layers}
+            showCities={showCities}
             selectedFlight={selectedFlight}
             selectedEntity={selectedEntity}
+            selectedCity={selectedCity}
             selectedRoute={activeRoute}
             followSelected={followSelected}
             mapStyle={viewOption}
@@ -573,6 +593,7 @@ export default function App() {
             focusTarget={focusTarget}
             onSelectFlight={handleSelectFlight}
             onSelectEntity={handleSelectEntity}
+            onSelectCity={handleSelectCity}
             onViewportChange={handleViewportChange}
           />
         )}
@@ -622,6 +643,9 @@ export default function App() {
                 <div className="chip-row" style={{ marginTop: 8 }}>
                   <button className={`chip ${showLabels ? 'active' : ''}`} onClick={() => setShowLabels((v) => !v)}>
                     <Tag size={11} /> Labels
+                  </button>
+                  <button className={`chip ${showCities ? 'active' : ''}`} onClick={() => setShowCities((v) => !v)} title="Show countries & major cities when zoomed in">
+                    <MapPin size={11} /> Cities
                   </button>
                   {viewOption === 'globe' && (
                     <button className={`chip ${autoRotate ? 'active' : ''}`} onClick={() => setAutoRotate((v) => !v)}>
@@ -830,6 +854,16 @@ export default function App() {
         )}
         {selectedEntity && (
           <EntityInspector entity={selectedEntity} onClose={() => setSelectedEntity(null)} />
+        )}
+        {selectedCity && (
+          <CityInspector
+            city={selectedCity}
+            onZoomCity={(c) => {
+              if (viewOption === 'globe') setViewOption('dark');
+              setFocusTarget({ lat: c.lat, lon: c.lon, zoom: 11, scale: 3.6, nonce: Date.now() });
+            }}
+            onClose={() => setSelectedCity(null)}
+          />
         )}
 
         {/* Bottom Unified Legend Bar */}

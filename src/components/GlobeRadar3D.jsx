@@ -11,6 +11,8 @@ import {
   formatAltitude,
 } from '../utils/flightMotion.js';
 
+import { WORLD_COUNTRIES, MAJOR_CITIES } from '../data/citiesDb.js';
+
 const COUNTRIES_GEO = feature(worldAtlas, worldAtlas.objects.countries);
 const GRATICULE = geoGraticule10();
 
@@ -21,8 +23,10 @@ export default function GlobeRadar3D({
   railCorridors = [],
   trains = [],
   layers = { flights: true, vessels: false, rail: false },
+  showCities = true,
   selectedFlight = null,
   selectedEntity = null,
+  selectedCity = null,
   selectedRoute = null,
   followSelected = false,
   autoRotate = true,
@@ -30,6 +34,7 @@ export default function GlobeRadar3D({
   focusTarget = null,
   onSelectFlight,
   onSelectEntity,
+  onSelectCity,
   onViewportChange,
 }) {
   const containerRef = useRef(null);
@@ -45,8 +50,10 @@ export default function GlobeRadar3D({
     railCorridors,
     trains,
     layers,
+    showCities,
     selectedFlight,
     selectedEntity,
+    selectedCity,
     selectedRoute,
     autoRotate,
     showLabels,
@@ -65,14 +72,16 @@ export default function GlobeRadar3D({
       railCorridors,
       trains,
       layers,
+      showCities,
       selectedFlight,
       selectedEntity,
+      selectedCity,
       selectedRoute,
       autoRotate,
       showLabels,
       followSelected,
     };
-  }, [flights, vessels, shippingLanes, railCorridors, trains, layers, selectedFlight, selectedEntity, selectedRoute, autoRotate, showLabels, followSelected]);
+  }, [flights, vessels, shippingLanes, railCorridors, trains, layers, showCities, selectedFlight, selectedEntity, selectedCity, selectedRoute, autoRotate, showLabels, followSelected]);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -184,6 +193,59 @@ export default function GlobeRadar3D({
       const hitTargets = [];
       const placedLabels = [];
       const zoomScale = scaleFactorRef.current;
+
+      // 0a. Country labels on the 3D Globe (subtle & decluttered)
+      const placedGeoLabels = [];
+      if (st.showCities && zoomScale < 2.6) {
+        ctx.save();
+        ctx.font = '600 9.5px "Inter", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.56)';
+        for (const c of WORLD_COUNTRIES) {
+          const d = geoDistance([c.lon, c.lat], centerLonLat);
+          if (d > Math.PI / 2 - 0.14) continue;
+          const xy = projection([c.lon, c.lat]);
+          if (!xy) continue;
+          if (placedGeoLabels.some((b) => Math.abs(b.x - xy[0]) < 68 && Math.abs(b.y - xy[1]) < 18)) continue;
+          placedGeoLabels.push({ x: xy[0], y: xy[1] });
+          ctx.fillText(c.name.toUpperCase(), xy[0], xy[1]);
+        }
+        ctx.restore();
+      }
+
+      // 0b. Major Cities pins (interactive & clickable when zoomed in on the globe!)
+      if (st.showCities && zoomScale >= 1.45) {
+        ctx.save();
+        for (const city of MAJOR_CITIES) {
+          const d = geoDistance([city.lon, city.lat], centerLonLat);
+          if (d > Math.PI / 2 - 0.04) continue;
+          const xy = projection([city.lon, city.lat]);
+          if (!xy) continue;
+          const isSel = st.selectedCity?.id === city.id;
+          ctx.beginPath();
+          ctx.arc(xy[0], xy[1], isSel ? 6 : 3.8, 0, Math.PI * 2);
+          ctx.fillStyle = isSel ? '#ffffff' : '#38bdf8';
+          ctx.fill();
+          ctx.lineWidth = isSel ? 2 : 1.2;
+          ctx.strokeStyle = isSel ? '#38bdf8' : 'rgba(5,10,20,0.9)';
+          ctx.stroke();
+
+          hitTargets.push({ x: xy[0], y: xy[1], kind: 'city', item: city });
+
+          const collides = !isSel && placedGeoLabels.some((b) => Math.abs(b.x - xy[0]) < 58 && Math.abs(b.y - xy[1]) < 16);
+          if (!collides || isSel) {
+            placedGeoLabels.push({ x: xy[0], y: xy[1] });
+            ctx.font = isSel ? '700 10.5px "Inter", sans-serif' : '600 9.5px "Inter", sans-serif';
+            ctx.textAlign = 'left';
+            const tw = ctx.measureText(city.name).width;
+            ctx.fillStyle = isSel ? 'rgba(14, 116, 144, 0.92)' : 'rgba(5, 10, 20, 0.72)';
+            ctx.fillRect(xy[0] + 6, xy[1] - 8.5, tw + 6, 13);
+            ctx.fillStyle = isSel ? '#ffffff' : '#bae6fd';
+            ctx.fillText(city.name, xy[0] + 9, xy[1] + 1);
+          }
+        }
+        ctx.restore();
+      }
 
       // 1. Shipping lanes (subtle teal dashed lines)
       if (st.layers.vessels && st.shippingLanes.length > 0) {
@@ -424,6 +486,7 @@ export default function GlobeRadar3D({
     if (!wasMoved) {
       const hit = findNearest(e.clientX, e.clientY);
       if (hit?.kind === 'flight' && onSelectFlight) onSelectFlight(hit.item);
+      else if (hit?.kind === 'city' && onSelectCity) onSelectCity(hit.item);
       else if (hit && onSelectEntity) onSelectEntity(hit.item);
     } else if (onViewportChange) {
       const centerLat = -rotationRef.current[1];
@@ -499,6 +562,23 @@ export default function GlobeRadar3D({
                 <span>{hovered.item.delayStatus}</span>
               </div>
               <div className="radar-tooltip-route mono">{hovered.item.origin} → {hovered.item.destination}</div>
+            </>
+          )}
+          {hovered.kind === 'city' && (
+            <>
+              <div className="radar-tooltip-top">
+                <span className="bold">{hovered.item.flag} {hovered.item.name}</span>
+                <span style={{ color: '#94a3b8', fontSize: 10 }}>{hovered.item.country}</span>
+              </div>
+              <div className="radar-tooltip-meta">
+                <span>Pop: {hovered.item.population}</span>
+              </div>
+              <div className="radar-tooltip-route">
+                {hovered.item.languages.split(',')[0]} · Formed: {hovered.item.founded.split('(')[0].trim()}
+              </div>
+              <div style={{ fontSize: 10, color: '#cbd5e1', marginTop: 3 }}>
+                {(hovered.item.famousFor || []).slice(0, 3).join(' · ')}
+              </div>
             </>
           )}
         </div>

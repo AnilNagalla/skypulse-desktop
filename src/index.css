@@ -888,3 +888,33 @@ body {
   border-top: 1px dashed rgba(148, 163, 184, 0.14);
   padding-top: 4px;
 }
+
+/* City Inspector Styles */
+.city-hero-card {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.25), rgba(15, 27, 50, 0.85));
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.city-hero-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.city-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #bae6fd;
+  background: rgba(14, 116, 144, 0.28);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.city-insight-text {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
