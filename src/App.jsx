@@ -373,7 +373,7 @@ export default function App() {
       ? `LIVE · FUSED (${activeFeedCount} FEEDS)`
       : source === 'opensky'
         ? 'LIVE · OPENSKY'
-        : source === 'adsb.fi' || source === 'adsb.lol' || source === 'airplanes.live'
+        : source === 'adsb.fi' || source === 'adsb.lol' || source === 'airplanes.live' || source === 'adsb.one'
           ? `LIVE · ${source.toUpperCase()}`
           : source === 'simulated'
             ? 'GLOBAL SIM FALLBACK'

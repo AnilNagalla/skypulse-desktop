@@ -5,7 +5,15 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { getGlobalFlights, getViewportFlights, enrichFlightDetails } from './flightSources.js';
+import {
+  getGlobalFlights,
+  getViewportFlights,
+  enrichFlightDetails,
+  runOpenSkyLane,
+  runGlobalSpecialLane,
+  runRegionalHubLane,
+  getCurrentFusedSnapshot,
+} from './flightSources.js';
 import { getGlobalVessels, SHIPPING_LANES } from './maritimeDb.js';
 import { getGlobalRailData } from './railDb.js';
 
@@ -216,26 +224,62 @@ function buildSnapshotPayload(data) {
   };
 }
 
-wss.on('connection', async (ws) => {
-  if (lastGlobalSnapshot.flights.length === 0) {
-    lastGlobalSnapshot = await getGlobalFlights();
-  }
-  ws.send(JSON.stringify(buildSnapshotPayload(lastGlobalSnapshot)));
+app.get('/api/sources', (_req, res) => {
+  const snap = getCurrentFusedSnapshot();
+  res.json({
+    source: snap.source,
+    totalLive: snap.totalLive,
+    plotted: snap.flights.length,
+    sourceCounts: snap.sourceCounts || {},
+    providerHealth: snap.providerHealth || {},
+    ts: Date.now(),
+  });
 });
 
-async function refreshLoop() {
-  try {
-    const data = await getGlobalFlights({ force: false });
-    lastGlobalSnapshot = data;
-    broadcast(buildSnapshotPayload(data));
-  } catch (err) {
-    console.error('SkyPulse refresh error:', err.message);
-  }
+function broadcastCurrentSnapshot() {
+  const snap = getCurrentFusedSnapshot();
+  lastGlobalSnapshot = snap;
+  broadcast(buildSnapshotPayload(snap));
+}
+
+wss.on('connection', async (ws) => {
+  const snap = getCurrentFusedSnapshot();
+  lastGlobalSnapshot = snap;
+  ws.send(JSON.stringify(buildSnapshotPayload(snap)));
+});
+
+async function startCollectorJobs() {
+  // Immediate startup burst across ALL lanes in parallel so the map fills fast
+  await Promise.allSettled([
+    runOpenSkyLane(),
+    runGlobalSpecialLane(),
+    runRegionalHubLane(4),
+  ]);
+  broadcastCurrentSnapshot();
+
+  // Lane 1: OpenSky global baseline (every 60s, independent backoff on 429)
+  setInterval(() => {
+    runOpenSkyLane().catch(() => {});
+  }, 60_000);
+
+  // Lane 2: Unfiltered global /v2/mil, /v2/pia, /v2/ladd sweeps (every 60s)
+  setInterval(() => {
+    runGlobalSpecialLane().catch(() => {});
+  }, 60_000);
+
+  // Lane 3: Continuous rotating regional sweep across 37 global hubs (every 15s, ALL 4 healthy networks in parallel)
+  setInterval(() => {
+    runRegionalHubLane(2).catch(() => {});
+  }, 15_000);
+
+  // Lane 4: Push freshly accumulated & deduplicated snapshot to all connected UI windows (every 12s)
+  setInterval(() => {
+    broadcastCurrentSnapshot();
+  }, 12_000);
 }
 
 server.listen(PORT, () => {
   console.log(`SkyPulse server listening on http://localhost:${PORT}`);
-  refreshLoop();
-  // Poll every 45s (client dead-reckoning animates planes smoothly at 60fps between polls)
-  setInterval(refreshLoop, 45_000);
+  console.log('Starting continuous multi-lane ADS-B collector (OpenSky + airplanes.live + adsb.lol + adsb.fi + adsb.one)...');
+  startCollectorJobs();
 });

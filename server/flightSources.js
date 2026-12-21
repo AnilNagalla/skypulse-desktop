@@ -481,6 +481,30 @@ function normalizeAdsbOneAircraft(ac, sourceName, now) {
   };
 }
 
+// Per-provider independent health & rate-limit backoff so one provider's 429 never slows others
+const providerBackoff = new Map(); // name -> timestamp when eligible again
+const providerStats = new Map();   // name -> { lastOk, lastErr, lastCount, totalHits }
+
+function canCallProvider(name, now = Date.now()) {
+  return now >= (providerBackoff.get(name) || 0);
+}
+
+function recordProviderOk(name, count) {
+  const prev = providerStats.get(name) || { totalHits: 0 };
+  providerStats.set(name, {
+    lastOk: Date.now(),
+    lastErr: null,
+    lastCount: count,
+    totalHits: prev.totalHits + 1,
+  });
+}
+
+function recordProviderErr(name, errMsg, is429 = false) {
+  const prev = providerStats.get(name) || { totalHits: 0, lastCount: 0, lastOk: null };
+  providerStats.set(name, { ...prev, lastErr: errMsg });
+  providerBackoff.set(name, Date.now() + (is429 ? 180_000 : 45_000));
+}
+
 async function fetchOpenSky(bounds = null) {
   let url = 'https://opensky-network.org/api/states/all';
   if (bounds) {
@@ -488,7 +512,8 @@ async function fetchOpenSky(bounds = null) {
   }
   const token = await getOpenSkyBearerToken();
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
-  const data = await fetchJson(url, { headers, timeout: 6500 });
+  // Full global OpenSky JSON is 2-3MB — give it an 18s timeout so it doesn't abort prematurely
+  const data = await fetchJson(url, { headers, timeout: 18_000 });
   const states = Array.isArray(data?.states) ? data.states : [];
   const now = Date.now();
   const flights = [];
@@ -499,60 +524,96 @@ async function fetchOpenSky(bounds = null) {
   return flights;
 }
 
+// Additive multi-provider point fetch: queries ALL healthy free networks in parallel and fuses them!
 async function fetchCommunityPoint(lat, lon, distNm = 250) {
   const clampedDist = Math.max(50, Math.min(250, Math.round(distNm)));
   const sources = [
+    { name: 'airplanes.live', url: `https://api.airplanes.live/v2/point/${lat.toFixed(2)}/${lon.toFixed(2)}/${clampedDist}` },
     { name: 'adsb.fi', url: `https://opendata.adsb.fi/api/v2/lat/${lat.toFixed(2)}/lon/${lon.toFixed(2)}/dist/${clampedDist}` },
     { name: 'adsb.lol', url: `https://api.adsb.lol/v2/lat/${lat.toFixed(2)}/lon/${lon.toFixed(2)}/dist/${clampedDist}` },
-    { name: 'airplanes.live', url: `https://api.airplanes.live/v2/point/${lat.toFixed(2)}/${lon.toFixed(2)}/${clampedDist}` },
+    { name: 'adsb.one', url: `https://api.adsb.one/v2/point/${lat.toFixed(2)}/${lon.toFixed(2)}/${clampedDist}` },
   ];
 
   const now = Date.now();
-  for (const src of sources) {
-    try {
-      const data = await fetchJson(src.url, { timeout: 4500 });
-      const ac = Array.isArray(data?.ac) ? data.ac : [];
-      if (ac.length > 0) {
-        const flights = ac.map((item) => normalizeAdsbOneAircraft(item, src.name, now)).filter(Boolean);
-        if (flights.length > 0) return { flights, source: src.name };
+  const combined = [];
+  const usedSources = [];
+
+  await Promise.all(
+    sources.map(async (src) => {
+      if (!canCallProvider(src.name, now)) return;
+      try {
+        const data = await fetchJson(src.url, { timeout: 6500 });
+        const ac = Array.isArray(data?.ac) ? data.ac : [];
+        if (ac.length > 0) {
+          const flights = ac.map((item) => normalizeAdsbOneAircraft(item, src.name, now)).filter(Boolean);
+          if (flights.length > 0) {
+            mergeIntoFusedPool(flights, src.name);
+            combined.push(...flights);
+            usedSources.push(src.name);
+            recordProviderOk(src.name, flights.length);
+          }
+        }
+      } catch (err) {
+        const msg = err.message || 'error';
+        recordProviderErr(src.name, msg, /429/.test(msg));
       }
-    } catch {
-      // try next free feed
-    }
-  }
-  return null;
+    }),
+  );
+
+  if (combined.length === 0) return null;
+  return {
+    flights: combined,
+    source: usedSources.length > 1 ? 'fused' : usedSources[0],
+    usedSources,
+  };
 }
 
-let openSkyBackoffUntil = 0;
-let milBackoffUntil = 0;
 let communityHubCursor = 0;
-const GLOBAL_POLL_MS = 45 * 1000; // Respect free API quotas; client dead-reckoning handles 60fps motion
-const FUSED_ENTRY_TTL_MS = 5 * 60 * 1000; // Keep real aircraft alive for up to 5 min as hubs round-robin
-const MAX_PLOTTED_AIRCRAFT = 8000;
+const GLOBAL_POLL_MS = 45 * 1000;
+const FUSED_ENTRY_TTL_MS = 20 * 60 * 1000; // 20 min TTL so rotating global hubs accumulate instead of expiring mid-cycle!
+const MAX_PLOTTED_AIRCRAFT = 15000; // Show ALL real unique aircraft we accumulate (up to 15,000!)
 
 // Persistent deduplicated pool of real aircraft across ALL free ADS-B networks
 const fusedPool = new Map(); // icao24 -> flight
 
 const FUSION_HUBS = [
   [40.6, -73.8],   // New York / US East
+  [33.8, -84.4],   // Atlanta / US Southeast
   [41.9, -87.9],   // Chicago / US Midwest
+  [32.9, -97.0],   // Dallas / US South
+  [39.8, -104.7],  // Denver / US Mountain
   [33.9, -118.4],  // Los Angeles / US West
+  [47.5, -122.3],  // Seattle / Pacific NW
   [43.7, -79.6],   // Toronto / Canada
   [19.4, -99.1],   // Mexico City
+  [25.8, -80.3],   // Miami / Caribbean
   [-23.4, -46.5],  // São Paulo / South America
+  [-34.8, -58.5],  // Buenos Aires / South America
+  [4.7, -74.1],    // Bogotá / Northern S. America
   [51.5, -0.4],    // London / UK
+  [49.0, 2.5],     // Paris / Western Europe
   [50.0, 8.6],     // Frankfurt / Central Europe
   [40.5, -3.6],    // Madrid / Iberia
   [41.8, 12.2],    // Rome / Italy
+  [59.6, 17.9],    // Stockholm / Nordics
   [41.3, 28.8],    // Istanbul / Eastern Med
   [25.2, 55.3],    // Dubai / Middle East
   [24.9, 67.2],    // Karachi / Pakistan
+  [31.5, 74.4],    // Lahore / Pakistan
   [28.6, 77.1],    // Delhi / India
   [19.1, 72.9],    // Mumbai / India
+  [13.0, 77.7],    // Bengaluru / South India
   [1.3, 103.9],    // Singapore / SE Asia
-  [35.6, 139.7],   // Tokyo / East Asia
+  [13.7, 100.7],   // Bangkok / SE Asia
+  [22.3, 113.9],   // Hong Kong / Pearl River
+  [31.1, 121.8],   // Shanghai / East China
+  [35.6, 139.7],   // Tokyo / Japan
+  [37.5, 126.4],   // Seoul / Korea
   [-33.9, 151.2],  // Sydney / Australia
-  [-26.1, 28.2],   // Johannesburg / Africa
+  [-37.7, 144.8],  // Melbourne / Australia
+  [-36.9, 174.8],  // Auckland / New Zealand
+  [30.1, 31.4],    // Cairo / North Africa
+  [-26.1, 28.2],   // Johannesburg / Southern Africa
 ];
 
 function mergeIntoFusedPool(incomingFlights, sourceName) {
@@ -565,7 +626,6 @@ function mergeIntoFusedPool(incomingFlights, sourceName) {
       addedOrUpdated++;
       continue;
     }
-    // Keep fresher telemetry, and enrich sparse OpenSky records with tail/type/model/mil from community feeds
     const newer = (f.updatedAt || 0) >= (prev.updatedAt || 0);
     const base = newer ? f : prev;
     const extra = newer ? prev : f;
@@ -601,86 +661,81 @@ function pruneFusedPool(now) {
   }
 }
 
-async function fetchGlobalMilitaryFeeds() {
+// Lane 1: OpenSky Network full global baseline
+export async function runOpenSkyLane() {
+  const now = Date.now();
+  if (!canCallProvider('opensky', now)) return 0;
+  try {
+    const osFlights = await fetchOpenSky(null);
+    if (osFlights.length > 20) {
+      mergeIntoFusedPool(osFlights, 'opensky');
+      recordProviderOk('opensky', osFlights.length);
+      return osFlights.length;
+    }
+  } catch (err) {
+    const msg = err.message || 'error';
+    recordProviderErr('opensky', msg, /429/.test(msg));
+  }
+  return 0;
+}
+
+// Lane 2: Global single-call unfiltered sweeps (/v2/mil, /v2/pia, /v2/ladd across free community feeds)
+export async function runGlobalSpecialLane() {
   const feeds = [
     { name: 'airplanes.live', url: 'https://api.airplanes.live/v2/mil' },
+    { name: 'airplanes.live', url: 'https://api.airplanes.live/v2/pia' },
+    { name: 'airplanes.live', url: 'https://api.airplanes.live/v2/ladd' },
     { name: 'adsb.lol', url: 'https://api.adsb.lol/v2/mil' },
+    { name: 'adsb.lol', url: 'https://api.adsb.lol/v2/pia' },
+    { name: 'adsb.lol', url: 'https://api.adsb.lol/v2/ladd' },
     { name: 'adsb.fi', url: 'https://opendata.adsb.fi/api/v2/mil' },
+    { name: 'adsb.one', url: 'https://api.adsb.one/v2/mil' },
   ];
   const now = Date.now();
-  const counts = {};
+  let total = 0;
   await Promise.all(
     feeds.map(async (src) => {
+      if (!canCallProvider(src.name, now)) return;
       try {
-        const data = await fetchJson(src.url, { timeout: 4500 });
+        const data = await fetchJson(src.url, { timeout: 6500 });
         const ac = Array.isArray(data?.ac) ? data.ac : [];
         if (ac.length > 0) {
           const normalized = ac.map((item) => normalizeAdsbOneAircraft(item, src.name, now)).filter(Boolean);
-          counts[src.name] = mergeIntoFusedPool(normalized, src.name);
+          total += mergeIntoFusedPool(normalized, src.name);
+          recordProviderOk(src.name, normalized.length);
         }
-      } catch {
-        // non-fatal free feed miss
+      } catch (err) {
+        const msg = err.message || 'error';
+        if (/429/.test(msg)) recordProviderErr(src.name, msg, true);
       }
     }),
   );
-  return counts;
+  return total;
 }
 
-export async function getGlobalFlights({ force = false } = {}) {
-  const now = Date.now();
-  if (!force && globalCache.flights.length > 0 && now - globalCache.ts < GLOBAL_POLL_MS) {
-    return globalCache;
-  }
-
-  let lastErr = null;
-  const activeSources = new Set();
-
-  // 1. OpenSky Network global baseline (unless backing off after HTTP 429)
-  if (now >= openSkyBackoffUntil) {
-    try {
-      const osFlights = await fetchOpenSky(null);
-      if (osFlights.length > 20) {
-        mergeIntoFusedPool(osFlights, 'opensky');
-        activeSources.add('opensky');
-      }
-    } catch (err) {
-      lastErr = err;
-      const is429 = /429/.test(err.message || '');
-      openSkyBackoffUntil = now + (is429 ? 120_000 : 45_000);
-    }
-  }
-
-  // 2. Global unfiltered military feeds (airplanes.live + adsb.lol + adsb.fi) — 1 tiny call each
-  if (now >= milBackoffUntil) {
-    const milCounts = await fetchGlobalMilitaryFeeds();
-    Object.keys(milCounts).forEach((s) => activeSources.add(s));
-    if (Object.keys(milCounts).length === 0) {
-      milBackoffUntil = now + 90_000;
-    }
-  }
-
-  // 3. Round-robin 3 global hubs across community ADS-B networks each cycle to keep coverage dense with zero 429s
-  const batchSize = 3;
+// Lane 3: Continuous rotating regional sweep across 37 high-density global hubs (2 hubs per tick across ALL healthy feeds)
+export async function runRegionalHubLane(hubsPerTick = 2) {
   const batch = [];
-  for (let i = 0; i < batchSize; i++) {
+  for (let i = 0; i < hubsPerTick; i++) {
     batch.push(FUSION_HUBS[(communityHubCursor + i) % FUSION_HUBS.length]);
   }
-  communityHubCursor = (communityHubCursor + batchSize) % FUSION_HUBS.length;
+  communityHubCursor = (communityHubCursor + hubsPerTick) % FUSION_HUBS.length;
 
+  let total = 0;
   await Promise.all(
     batch.map(async ([lat, lon]) => {
       const res = await fetchCommunityPoint(lat, lon, 250);
-      if (res && res.flights.length > 0) {
-        mergeIntoFusedPool(res.flights, res.source);
-        activeSources.add(res.source);
-      }
+      if (res?.flights?.length) total += res.flights.length;
     }),
   );
+  return total;
+}
 
-  // Prune stale entries older than 5 minutes
+export function getCurrentFusedSnapshot() {
+  const now = Date.now();
   pruneFusedPool(now);
 
-  if (fusedPool.size > 20) {
+  if (fusedPool.size > 0) {
     const allLive = Array.from(fusedPool.values());
     const sourceCounts = {};
     for (const f of allLive) {
@@ -694,21 +749,20 @@ export async function getGlobalFlights({ force = false } = {}) {
 
     const srcKeys = Object.keys(sourceCounts);
     const primarySource = srcKeys.length > 1 ? 'fused' : srcKeys[0] || 'opensky';
-
+    const providerHealth = Object.fromEntries(providerStats.entries());
     globalCache = {
       ts: now,
       flights: prioritized,
       totalLive: allLive.length,
       source: primarySource,
       sourceCounts,
-      error: lastErr && !activeSources.has('opensky')
-        ? `OpenSky cooling down (${lastErr.message}); serving live fused feeds (${srcKeys.join(' + ')}).`
-        : null,
+      providerHealth,
+      error: null,
     };
     return globalCache;
   }
 
-  // 4. Last-resort fallback: realistic global simulation (only when ALL free live networks are unreachable)
+  // Only fall back to simulated if ZERO real aircraft have been collected yet
   const sim = getSimulatedFlights(null);
   globalCache = {
     ts: now,
@@ -716,9 +770,25 @@ export async function getGlobalFlights({ force = false } = {}) {
     totalLive: sim.length,
     source: 'simulated',
     sourceCounts: { simulated: sim.length },
-    error: `All free live ADS-B networks unreachable${lastErr ? ` (${lastErr.message})` : ''}. Showing ${sim.length} simulated global flights until feeds recover.`,
+    providerHealth: Object.fromEntries(providerStats.entries()),
+    error: `Waiting for free live ADS-B networks (OpenSky, airplanes.live, adsb.lol, adsb.fi, adsb.one). Showing ${sim.length} simulated flights meanwhile.`,
   };
   return globalCache;
+}
+
+export async function getGlobalFlights({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && fusedPool.size > 20 && now - globalCache.ts < GLOBAL_POLL_MS) {
+    return getCurrentFusedSnapshot();
+  }
+
+  await Promise.all([
+    runOpenSkyLane(),
+    runGlobalSpecialLane(),
+    runRegionalHubLane(3),
+  ]);
+
+  return getCurrentFusedSnapshot();
 }
 
 export async function getViewportFlights({ lat, lon, radiusNm = 250, bounds = null }) {
