@@ -1,0 +1,69 @@
+{
+  "name": "skypulse-desktop",
+  "version": "1.0.0",
+  "description": "SkyPulse — Real-time Global Flight Radar & Aircraft Intelligence Desktop App",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev:server": "node server/index.js",
+    "dev:ui": "vite",
+    "web": "concurrently \"npm run dev:server\" \"npm run dev:ui\"",
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:ui\" \"wait-on http://localhost:5174 http://localhost:4176/api/health && cross-env ELECTRON_DEV=1 electron .\"",
+    "build": "vite build",
+    "preview": "npm run build && node server/index.js",
+    "build:mac": "npm run build && electron-builder --mac",
+    "start": "npm run build && electron ."
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "d3-geo": "^3.1.0",
+    "express": "^4.21.2",
+    "framer-motion": "^11.15.0",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "cross-env": "^7.0.3",
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8",
+    "vite": "^6.0.6",
+    "wait-on": "^8.0.2"
+  },
+  "build": {
+    "appId": "com.skypulse.desktop",
+    "productName": "SkyPulse",
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "server/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.navigation",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "darkModeSupport": true
+    }
+  }
+}

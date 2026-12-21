@@ -1,0 +1,290 @@
+import React from 'react';
+import {
+  X,
+  Plane,
+  Crosshair,
+  Clock,
+  Building2,
+  Gauge,
+  Compass,
+  Navigation,
+  ShieldCheck,
+  AlertTriangle,
+  Calendar,
+  Info,
+} from 'lucide-react';
+import { formatAltitude, formatEta } from '../utils/flightMotion.js';
+
+export default function FlightInspector({
+  flight,
+  details,
+  loading,
+  followSelected,
+  onToggleFollow,
+  onClose,
+}) {
+  if (!flight) return null;
+
+  const d = details || {};
+  const specs = d.aircraftSpecs || {};
+  const own = d.ownership || {};
+  const delay = d.delay || {};
+  const route = d.route || {};
+  const airline = d.airline || {};
+  const bd = delay.breakdown || {};
+
+  const origin = route.origin || flight.origin;
+  const dest = route.dest || flight.dest;
+  const progress = route.progressPct ?? flight.progressPct ?? 48;
+
+  const delayToneClass =
+    delay.tone === 'emerald' || delay.tone === 'teal'
+      ? 'pos'
+      : delay.tone === 'amber'
+        ? 'warn'
+        : delay.tone === 'orange' || delay.tone === 'rose'
+          ? 'neg'
+          : 'neutral';
+
+  const ownershipToneClass =
+    own.tone === 'emerald'
+      ? 'badge-emerald'
+      : own.tone === 'amber'
+        ? 'badge-amber'
+        : own.tone === 'violet'
+          ? 'badge-violet'
+          : 'badge-sky';
+
+  return (
+    <aside className="inspector-drawer glass">
+      <div className="inspector-header">
+        <div>
+          <div className="inspector-callsign-row">
+            <span className="inspector-callsign mono">{flight.flightNumber || flight.callsign}</span>
+            <span className="inspector-reg mono">{d.registration || flight.registration || flight.icao24?.toUpperCase()}</span>
+          </div>
+          <div className="inspector-airline">
+            <span>{airline.flag || flight.flag || '🌐'}</span>
+            <span>{airline.name || flight.airlineName || 'Commercial Operator'}</span>
+            {airline.alliance && <span className="chip-subtle">{airline.alliance}</span>}
+          </div>
+        </div>
+        <div className="inspector-header-actions">
+          <button
+            className={`btn-icon ${followSelected ? 'active' : ''}`}
+            onClick={onToggleFollow}
+            title="Lock camera on this aircraft"
+          >
+            <Crosshair size={15} />
+          </button>
+          <button className="btn-icon" onClick={onClose} title="Close">
+            <X size={16} />
+          </button>
+        </div>
+      </div>
+
+      <div className="inspector-body">
+        {/* Aircraft Photo */}
+        <div className="aircraft-photo-card">
+          {d.photoUrl ? (
+            <>
+              <img src={d.photoUrl} alt={`${d.make || ''} ${d.model || ''}`} className="aircraft-photo" />
+              {d.photoPhotographer && (
+                <span className="photo-credit">Photo: {d.photoPhotographer}</span>
+              )}
+            </>
+          ) : (
+            <div className="aircraft-photo-fallback">
+              <Plane size={42} strokeWidth={1.3} />
+              <div className="fallback-model">
+                {d.make || flight.make || 'Aircraft'} {d.model || flight.model || flight.typeCode || ''}
+              </div>
+              <div className="fallback-sub mono">ICAO24: {flight.icao24?.toUpperCase()}</div>
+            </div>
+          )}
+        </div>
+
+        {/* Route Card */}
+        <div className="insp-card">
+          <div className="route-row">
+            <div className="airport-col">
+              <div className="airport-code mono">{origin?.iata || 'DEP'}</div>
+              <div className="airport-city">{origin?.city || 'Origin pending'}</div>
+            </div>
+            <div className="route-center">
+              <div className="route-track">
+                <div className="route-fill" style={{ width: `${progress}%` }} />
+                <Plane
+                  size={14}
+                  className="route-plane-dot"
+                  style={{ left: `${progress}%` }}
+                />
+              </div>
+              <div className="route-meta mono">
+                {route.distanceKm ? `${route.distanceKm.toLocaleString()} km` : 'En route'}
+                {route.etaMin ? ` · ETA ${formatEta(route.etaMin)}` : ''}
+              </div>
+            </div>
+            <div className="airport-col right">
+              <div className="airport-code mono">{dest?.iata || 'ARR'}</div>
+              <div className="airport-city">{dest?.city || 'Destination pending'}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Telemetry */}
+        <div className="insp-section-title">
+          <Navigation size={13} /> Live Telemetry
+        </div>
+        <div className="telemetry-grid">
+          <div className="tel-cell">
+            <span className="tel-label">Altitude</span>
+            <span className="tel-val mono">{formatAltitude(flight.altitudeFt)}</span>
+          </div>
+          <div className="tel-cell">
+            <span className="tel-label">Ground Speed</span>
+            <span className="tel-val mono">{flight.speedKts ?? '—'} kts</span>
+          </div>
+          <div className="tel-cell">
+            <span className="tel-label">Heading</span>
+            <span className="tel-val mono"><Compass size={12} /> {flight.heading ?? 0}°</span>
+          </div>
+          <div className="tel-cell">
+            <span className="tel-label">Vertical Rate</span>
+            <span className="tel-val mono">
+              {flight.verticalRateFpm > 0 ? `+${flight.verticalRateFpm}` : flight.verticalRateFpm ?? 0} fpm
+            </span>
+          </div>
+          <div className="tel-cell">
+            <span className="tel-label">Squawk</span>
+            <span className="tel-val mono">{flight.squawk || '—'}</span>
+          </div>
+          <div className="tel-cell">
+            <span className="tel-label">Flight Phase</span>
+            <span className="tel-val">{delay.flightPhase || (flight.onGround ? 'On Ground' : 'Cruising')}</span>
+          </div>
+        </div>
+
+        {/* Delay & On-Time Performance */}
+        <div className="insp-section-title">
+          <Clock size={13} /> Schedule & Delay Reliability
+        </div>
+        <div className="insp-card">
+          <div className="delay-top">
+            <div>
+              <div className="tel-label">Current Status</div>
+              <div className={`delay-status-big ${delayToneClass}`}>
+                {delay.delayMinutes > 10 ? <AlertTriangle size={15} /> : <ShieldCheck size={15} />}
+                <span>{delay.liveStatus || flight.delayStatus || 'On Time'}</span>
+              </div>
+            </div>
+            <div className="delay-kpis">
+              <div className="delay-kpi">
+                <span className="mono bold pos">{delay.onTimePct ?? flight.onTimePct ?? '—'}%</span>
+                <span className="tel-label">On Time</span>
+              </div>
+              <div className="delay-kpi">
+                <span className="mono bold warn">{delay.delayedPct ?? (100 - (flight.onTimePct || 78))}%</span>
+                <span className="tel-label">Delayed</span>
+              </div>
+              <div className="delay-kpi">
+                <span className="mono bold">{delay.avgDelayMin ?? '—'}m</span>
+                <span className="tel-label">Avg Delay</span>
+              </div>
+            </div>
+          </div>
+
+          {bd.onTime != null && (
+            <>
+              <div className="delay-bar">
+                <div className="seg-ontime" style={{ width: `${bd.onTime}%` }} title={`On time: ${bd.onTime}%`} />
+                <div className="seg-minor" style={{ width: `${bd.minor15to30}%` }} title={`15–30m late: ${bd.minor15to30}%`} />
+                <div className="seg-mod" style={{ width: `${bd.moderate30to60}%` }} title={`30–60m late: ${bd.moderate30to60}%`} />
+                <div className="seg-sev" style={{ width: `${bd.severe60Plus}%` }} title={`60m+ late: ${bd.severe60Plus}%`} />
+              </div>
+              <div className="delay-legend mono">
+                <span><i className="dot seg-ontime" />On Time {bd.onTime}%</span>
+                <span><i className="dot seg-minor" />15–30m {bd.minor15to30}%</span>
+                <span><i className="dot seg-mod" />30–60m {bd.moderate30to60}%</span>
+                <span><i className="dot seg-sev" />60m+ {bd.severe60Plus}%</span>
+              </div>
+            </>
+          )}
+          <div className="data-note">
+            <Info size={11} /> {delay.sourceLabel || 'Historical airline/route benchmark'}
+          </div>
+        </div>
+
+        {/* Ownership & Lease Intelligence */}
+        <div className="insp-section-title">
+          <Building2 size={13} /> Ownership & Lease Status
+        </div>
+        <div className="insp-card">
+          <div className="owner-top">
+            <span className={`owner-badge ${ownershipToneClass}`}>
+              {own.badge || 'LOADING'}
+            </span>
+            <span className="owner-country">
+              {d.ownerFlag || flight.flag} {d.ownerCountry || flight.country}
+            </span>
+          </div>
+          <div className="owner-name">{loading && !details ? 'Looking up registry…' : own.owner || airline.name}</div>
+          <div className="owner-sub">{own.status || 'Checking aircraft registry'}</div>
+          {own.lessor && (
+            <div className="spec-row">
+              <span>Lessor / Trustee</span>
+              <span className="mono">{own.lessor}</span>
+            </div>
+          )}
+          <div className="data-note">
+            <Info size={11} /> {own.confidence || 'Querying adsbdb.com & hexdb.io'}
+          </div>
+        </div>
+
+        {/* Aircraft Make, Model & Age */}
+        <div className="insp-section-title">
+          <Gauge size={13} /> Aircraft Profile & Age
+        </div>
+        <div className="insp-card">
+          <div className="spec-row">
+            <span>Make & Model</span>
+            <span className="bold">{d.make || flight.make || '—'} {d.model || flight.model || ''}</span>
+          </div>
+          <div className="spec-row">
+            <span>ICAO Type / Class</span>
+            <span className="mono">{d.typeCode || flight.typeCode || '—'} · {d.category || flight.category || 'Commercial'}</span>
+          </div>
+          <div className="spec-row">
+            <span><Calendar size={11} /> Airframe Age</span>
+            <span className="mono bold">
+              {specs.ageYears != null ? `${specs.ageYears} yrs (built ~${specs.builtYear})` : '—'}
+            </span>
+          </div>
+          <div className="spec-row">
+            <span>Seats / Engines</span>
+            <span className="mono">{specs.seats ? `${specs.seats} pax` : 'Cargo / N/A'} · {specs.engines || 2}x Jet</span>
+          </div>
+          <div className="spec-row">
+            <span>Max Range / Ceiling</span>
+            <span className="mono">
+              {specs.rangeKm ? `${specs.rangeKm.toLocaleString()} km` : '—'} · {specs.ceilingFt ? `FL${Math.round(specs.ceilingFt / 100)}` : '—'}
+            </span>
+          </div>
+          <div className="spec-row">
+            <span>ICAO24 Hex / Wake</span>
+            <span className="mono">{flight.icao24?.toUpperCase()} · Cat {specs.wakeCategory || 'M'}</span>
+          </div>
+          {specs.serialNumber && (
+            <div className="spec-row">
+              <span>Serial (MSN)</span>
+              <span className="mono">{specs.serialNumber}</span>
+            </div>
+          )}
+          <div className="data-note">
+            <Info size={11} /> {d.liveRegistryUsed ? 'Merged live registry (adsbdb/hexdb) + ' : ''}{specs.ageSource || 'Type profile'}
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
