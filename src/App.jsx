@@ -25,6 +25,7 @@ import FlightInspector from './components/FlightInspector.jsx';
 import EntityInspector from './components/EntityInspector.jsx';
 import CityInspector from './components/CityInspector.jsx';
 import { formatAltitude } from './utils/flightMotion.js';
+import { itemMatchesRegion } from './utils/regions.js';
 
 const QUICK_REGIONS = [
   { id: 'World', label: 'World', lat: 24, lon: 12, zoom: 2, scale: 1.0 },
@@ -265,12 +266,39 @@ export default function App() {
     setSelectedCity(city);
   }, []);
 
+  const resetAllFilters = useCallback(() => {
+    setRegionFilter('World');
+    setCountryFilter('all');
+    setAirlineFilter('all');
+    setOwnershipFilter('all');
+    setStatusFilter('all');
+    setSearch('');
+  }, []);
+
   const jumpToRegion = (region) => {
+    // Cancel any pending viewport fetch so it cannot race with a reset/region change
+    if (vpTimerRef.current) clearTimeout(vpTimerRef.current);
     setRegionFilter(region.id);
+    // Clear stale country/airline/ownership filters so counts always reflect the chosen region accurately
+    setCountryFilter('all');
+    setAirlineFilter('all');
+    setOwnershipFilter('all');
+    if (region.id === 'World') {
+      setStatusFilter('all');
+      setSearch('');
+    }
     setFollowSelected(false);
     setAutoRotate(false);
     setFocusTarget({ ...region, nonce: Date.now() });
   };
+
+  const hasActiveFilters =
+    regionFilter !== 'World' ||
+    countryFilter !== 'all' ||
+    airlineFilter !== 'all' ||
+    ownershipFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    search.trim() !== '';
 
   const toggleAlwaysOnTop = async () => {
     if (window.skypulse?.toggleAlwaysOnTop) setAlwaysOnTop(await window.skypulse.toggleAlwaysOnTop());
@@ -293,6 +321,7 @@ export default function App() {
   const q = search.trim().toLowerCase();
 
   const filteredFlights = useMemo(() => flights.filter((f) => {
+    if (!itemMatchesRegion(f, regionFilter)) return false;
     if (countryFilter !== 'all' && f.country !== countryFilter) return false;
     if (airlineFilter !== 'all' && f.airlineName !== airlineFilter) return false;
     if (statusFilter === 'airborne' && f.onGround) return false;
@@ -304,9 +333,10 @@ export default function App() {
       if (!hay.includes(q)) return false;
     }
     return true;
-  }), [flights, q, countryFilter, airlineFilter, statusFilter]);
+  }), [flights, q, regionFilter, countryFilter, airlineFilter, statusFilter]);
 
   const filteredVessels = useMemo(() => vessels.filter((v) => {
+    if (!itemMatchesRegion(v, regionFilter)) return false;
     if (countryFilter !== 'all' && v.country !== countryFilter) return false;
     if (statusFilter === 'military' && !v.isNavy) return false;
     if (q) {
@@ -314,10 +344,10 @@ export default function App() {
       if (!hay.includes(q)) return false;
     }
     return true;
-  }), [vessels, q, countryFilter, statusFilter]);
+  }), [vessels, q, regionFilter, countryFilter, statusFilter]);
 
   const filteredTrains = useMemo(() => trains.filter((t) => {
-    if (regionFilter !== 'World' && t.region !== regionFilter) return false;
+    if (!itemMatchesRegion(t, regionFilter)) return false;
     if (countryFilter !== 'all' && t.country !== countryFilter) return false;
     if (ownershipFilter !== 'all' && (t.ownership || 'Government') !== ownershipFilter) return false;
     if (statusFilter === 'delayed' && t.delayMinutes <= 0) return false;
@@ -699,7 +729,19 @@ export default function App() {
 
               {/* Filters */}
               <div className="ctrl-group">
-                <div className="ctrl-label">Filter Network</div>
+                <div className="ctrl-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>Filter Network</span>
+                  {hasActiveFilters && (
+                    <button
+                      className="chip"
+                      style={{ padding: '2px 7px', fontSize: 10, color: '#38bdf8', borderColor: 'rgba(56,189,248,0.45)' }}
+                      onClick={resetAllFilters}
+                      title="Reset all filters back to World totals"
+                    >
+                      Reset All
+                    </button>
+                  )}
+                </div>
                 <div className="select-stack">
                   <select value={countryFilter} onChange={(e) => setCountryFilter(e.target.value)}>
                     <option value="all">All Countries ({countriesList.length})</option>
