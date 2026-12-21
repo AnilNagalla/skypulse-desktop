@@ -523,79 +523,121 @@ async function fetchCommunityPoint(lat, lon, distNm = 250) {
   return null;
 }
 
+let openSkyBackoffUntil = 0;
+let communityBackoffUntil = 0;
+const LIVE_STALE_MAX_MS = 10 * 60 * 1000; // Keep real live planes dead-reckoning for up to 10 min on transient API glitches
+const GLOBAL_POLL_MS = 45 * 1000; // Respect OpenSky anonymous quotas; client dead-reckoning handles smooth 60fps motion
+
+async function fetchCommunityHubsGentle(hubs) {
+  const map = new Map();
+  let sourceName = 'adsb.fi';
+  // Fetch in small batches of 3 with a short pause so community feeds never 429 us
+  for (let i = 0; i < hubs.length; i += 3) {
+    const batch = hubs.slice(i, i + 3);
+    const results = await Promise.all(batch.map(([lat, lon]) => fetchCommunityPoint(lat, lon, 250)));
+    for (const r of results) {
+      if (!r) continue;
+      sourceName = r.source;
+      for (const f of r.flights) {
+        if (!map.has(f.icao24)) map.set(f.icao24, f);
+      }
+    }
+    if (i + 3 < hubs.length) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  return { flights: Array.from(map.values()), source: sourceName };
+}
+
 export async function getGlobalFlights({ force = false } = {}) {
   const now = Date.now();
-  if (!force && globalCache.flights.length > 0 && now - globalCache.ts < GLOBAL_CACHE_TTL_MS) {
+  const hasRealCache =
+    globalCache.flights.length > 20 && globalCache.source !== 'simulated';
+
+  if (!force && globalCache.flights.length > 0 && now - globalCache.ts < GLOBAL_POLL_MS) {
     return globalCache;
   }
 
-  // Try live OpenSky Network global feed first
-  try {
-    const flights = await fetchOpenSky(null);
-    if (flights.length > 20) {
-      // Cap payload for ultra-smooth 60fps canvas rendering while preserving airborne planes globally
-      const prioritized = flights
-        .sort((a, b) => (a.onGround === b.onGround ? b.altitudeFt - a.altitudeFt : a.onGround ? 1 : -1))
-        .slice(0, 2200);
-      globalCache = { ts: now, flights: prioritized, totalLive: flights.length, source: 'opensky', error: null };
-      return globalCache;
+  let lastErr = null;
+
+  // 1. Try live OpenSky Network global feed first (unless currently backing off after 429)
+  if (now >= openSkyBackoffUntil) {
+    try {
+      const flights = await fetchOpenSky(null);
+      if (flights.length > 20) {
+        const prioritized = flights
+          .sort((a, b) => (a.onGround === b.onGround ? b.altitudeFt - a.altitudeFt : a.onGround ? 1 : -1))
+          .slice(0, 5000);
+        globalCache = {
+          ts: now,
+          flights: prioritized,
+          totalLive: flights.length,
+          source: 'opensky',
+          error: null,
+        };
+        return globalCache;
+      }
+    } catch (err) {
+      lastErr = err;
+      // Back off on HTTP 429 / timeouts so we don't keep burning anonymous quota
+      const is429 = /429/.test(err.message || '');
+      openSkyBackoffUntil = now + (is429 ? 120_000 : 45_000);
     }
-  } catch (err) {
-    // OpenSky anonymous feed rate-limited or offline — try multi-hub community ADS-B blend
+  }
+
+  // 2. If we have a recent real live snapshot, keep serving it instead of downgrading to 540 simulated planes!
+  if (hasRealCache && now - globalCache.ts < LIVE_STALE_MAX_MS) {
+    return {
+      ...globalCache,
+      error: lastErr
+        ? `Keeping last live ${globalCache.source} snapshot (${globalCache.flights.length} aircraft) while retrying (${lastErr.message}).`
+        : globalCache.error,
+    };
+  }
+
+  // 3. Try gentle staggered multi-hub community ADS-B blend (adsb.fi / adsb.lol / airplanes.live)
+  if (now >= communityBackoffUntil) {
     try {
       const hubs = [
         [40.6, -73.8],   // New York / US East
         [33.9, -118.4],  // Los Angeles / US West
-        [19.4, -99.1],   // Mexico City / Central America
         [51.5, -0.4],    // London / Western Europe
         [50.0, 8.6],     // Frankfurt / Central Europe
         [25.2, 55.3],    // Dubai / Middle East
         [24.9, 67.2],    // Karachi / Pakistan
         [28.6, 77.1],    // Delhi / India
-        [30.1, 31.4],    // Cairo / North Africa
-        [-26.1, 28.2],   // Johannesburg / Southern Africa
         [35.6, 139.7],   // Tokyo / East Asia
         [1.3, 103.9],    // Singapore / SE Asia
-        [-33.9, 151.2],  // Sydney / Oceania
+        [-33.9, 151.2],  // Sydney / Australia
         [-23.4, -46.5],  // São Paulo / South America
+        [-26.1, 28.2],   // Johannesburg / Africa
       ];
-      const results = await Promise.all(hubs.map(([lat, lon]) => fetchCommunityPoint(lat, lon, 250)));
-      const map = new Map();
-      let sourceName = 'adsb.fi';
-      for (const r of results) {
-        if (!r) continue;
-        sourceName = r.source;
-        for (const f of r.flights) {
-          if (!map.has(f.icao24)) map.set(f.icao24, f);
-        }
-      }
-      if (map.size > 15) {
-        const list = Array.from(map.values());
-        globalCache = { ts: now, flights: list, totalLive: list.length, source: sourceName, error: null };
+      const community = await fetchCommunityHubsGentle(hubs);
+      if (community.flights.length > 20) {
+        globalCache = {
+          ts: now,
+          flights: community.flights,
+          totalLive: community.flights.length,
+          source: community.source,
+          error: lastErr ? `OpenSky unavailable (${lastErr.message}); using live ${community.source}.` : null,
+        };
         return globalCache;
       }
-    } catch {
-      // fall through to high-fidelity global simulation
+      communityBackoffUntil = now + 60_000;
+    } catch (err) {
+      lastErr = lastErr || err;
+      communityBackoffUntil = now + 60_000;
     }
-
-    const sim = getSimulatedFlights(null);
-    globalCache = {
-      ts: now,
-      flights: sim,
-      totalLive: sim.length,
-      source: 'simulated',
-      error: `Live ADS-B unreachable (${err.message}). Running realistic global flight simulation.`,
-    };
-    return globalCache;
   }
 
+  // 4. Last-resort fallback: realistic global simulation (only when all live feeds are unreachable & no live cache exists)
   const sim = getSimulatedFlights(null);
   globalCache = {
     ts: now,
     flights: sim,
     totalLive: sim.length,
     source: 'simulated',
-    error: 'Live ADS-B returned empty set. Running realistic global flight simulation.',
+    error: `Live ADS-B feeds unreachable${lastErr ? ` (${lastErr.message})` : ''}. Showing ${sim.length} simulated global flights until live feeds recover.`,
   };
   return globalCache;
 }

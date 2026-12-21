@@ -223,7 +223,7 @@ wss.on('connection', async (ws) => {
 
 async function refreshLoop() {
   try {
-    const data = await getGlobalFlights({ force: true });
+    const data = await getGlobalFlights({ force: false });
     lastGlobalSnapshot = data;
     broadcast(buildSnapshotPayload(data));
   } catch (err) {
@@ -234,5 +234,6 @@ async function refreshLoop() {
 server.listen(PORT, () => {
   console.log(`SkyPulse server listening on http://localhost:${PORT}`);
   refreshLoop();
-  setInterval(refreshLoop, 10_000);
+  // Poll every 45s (client dead-reckoning animates planes smoothly at 60fps between polls)
+  setInterval(refreshLoop, 45_000);
 });

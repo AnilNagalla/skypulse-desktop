@@ -69,6 +69,7 @@ export default function App() {
   const [railCorridors, setRailCorridors] = useState([]);
   const [trains, setTrains] = useState([]);
   const [stats, setStats] = useState(null);
+  const [totalLive, setTotalLive] = useState(null);
   const [source, setSource] = useState('connecting');
   const [sourceNote, setSourceNote] = useState('');
   const [lastUpdated, setLastUpdated] = useState(null);
@@ -143,6 +144,7 @@ export default function App() {
         const data = await fRes.json();
         setFlights(data.flights || []);
         setStats((prev) => ({ ...(prev || {}), ...(data.stats || {}) }));
+        if (Number.isFinite(data.totalLive)) setTotalLive(data.totalLive);
         setSource(data.source || 'live');
         setSourceNote(data.error || '');
         setLastUpdated(data.ts || Date.now());
@@ -181,6 +183,7 @@ export default function App() {
             if (Array.isArray(msg.railCorridors)) setRailCorridors(msg.railCorridors);
             if (Array.isArray(msg.trains)) setTrains(msg.trains);
             if (msg.stats) setStats(msg.stats);
+            if (Number.isFinite(msg.totalLive)) setTotalLive(msg.totalLive);
             if (msg.source) setSource(msg.source);
             setSourceNote(msg.error || '');
             setLastUpdated(msg.ts || Date.now());
@@ -443,7 +446,9 @@ export default function App() {
         : '';
 
     if (activeTab === 'flights') {
-      return `Flights Summary — ${flightSummary.airborne} airborne, ${flightSummary.onTime} on time (${flightSummary.onTimePct}%), ${flightSummary.delayed} delayed across ${flightSummary.airlines} airlines & ${flightSummary.countries} countries${regionTxt}${selTxt}`;
+      const liveTxt = totalLive && totalLive > flightSummary.total ? ` (${totalLive.toLocaleString()} live worldwide)` : '';
+      const noteTxt = sourceNote ? ` · ${sourceNote}` : '';
+      return `Flights Summary — ${flightSummary.airborne.toLocaleString()} airborne${liveTxt}, ${flightSummary.onTime.toLocaleString()} on time (${flightSummary.onTimePct}%), ${flightSummary.delayed.toLocaleString()} delayed across ${flightSummary.airlines} airlines & ${flightSummary.countries} countries${regionTxt}${selTxt}${noteTxt}`;
     }
     if (activeTab === 'vessels') {
       return `Ships & Navy Summary — ${vesselSummary.commercial} commercial vessels + ${vesselSummary.navy} naval fleet ships underway across ${vesselSummary.lanes} global ocean shipping lanes${regionTxt}${selTxt}`;
