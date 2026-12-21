@@ -249,13 +249,17 @@ wss.on('connection', async (ws) => {
 });
 
 async function startCollectorJobs() {
-  // Immediate startup burst across ALL lanes in parallel so the map fills fast
+  // 1. Prioritize commercial global feeds first so the sky fills with thousands of commercial flights immediately
   await Promise.allSettled([
     runOpenSkyLane(),
-    runGlobalSpecialLane(),
     runRegionalHubLane(4),
   ]);
   broadcastCurrentSnapshot();
+
+  // 2. Run global unfiltered /mil, /pia, /ladd sweeps slightly staggered so they enrich without blocking commercial hubs
+  setTimeout(() => {
+    runGlobalSpecialLane().then(() => broadcastCurrentSnapshot()).catch(() => {});
+  }, 2_500);
 
   // Lane 1: OpenSky global baseline (every 60s, independent backoff on 429)
   setInterval(() => {

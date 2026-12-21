@@ -540,7 +540,8 @@ async function fetchCommunityPoint(lat, lon, distNm = 250) {
 
   await Promise.all(
     sources.map(async (src) => {
-      if (!canCallProvider(src.name, now)) return;
+      const epKey = `${src.name}:point`;
+      if (!canCallProvider(epKey, now)) return;
       try {
         const data = await fetchJson(src.url, { timeout: 6500 });
         const ac = Array.isArray(data?.ac) ? data.ac : [];
@@ -555,7 +556,7 @@ async function fetchCommunityPoint(lat, lon, distNm = 250) {
         }
       } catch (err) {
         const msg = err.message || 'error';
-        recordProviderErr(src.name, msg, /429/.test(msg));
+        recordProviderErr(epKey, msg, /429/.test(msg));
       }
     }),
   );
@@ -679,41 +680,46 @@ export async function runOpenSkyLane() {
   return 0;
 }
 
-// Lane 2: Global single-call unfiltered sweeps (/v2/mil, /v2/pia, /v2/ladd across free community feeds)
+// Lane 2: Global single-call unfiltered sweeps (/v2/mil, /v2/pia, /v2/ladd)
+// Staggered gently with per-endpoint backoff so /pia or /ladd 429s NEVER block commercial point queries!
 export async function runGlobalSpecialLane() {
-  const feeds = [
-    { name: 'airplanes.live', url: 'https://api.airplanes.live/v2/mil' },
-    { name: 'airplanes.live', url: 'https://api.airplanes.live/v2/pia' },
-    { name: 'airplanes.live', url: 'https://api.airplanes.live/v2/ladd' },
-    { name: 'adsb.lol', url: 'https://api.adsb.lol/v2/mil' },
-    { name: 'adsb.lol', url: 'https://api.adsb.lol/v2/pia' },
-    { name: 'adsb.lol', url: 'https://api.adsb.lol/v2/ladd' },
-    { name: 'adsb.fi', url: 'https://opendata.adsb.fi/api/v2/mil' },
-    { name: 'adsb.one', url: 'https://api.adsb.one/v2/mil' },
+  const groups = [
+    { key: 'airplanes.live:mil', name: 'airplanes.live', url: 'https://api.airplanes.live/v2/mil' },
+    { key: 'adsb.lol:mil', name: 'adsb.lol', url: 'https://api.adsb.lol/v2/mil' },
+    { key: 'adsb.fi:mil', name: 'adsb.fi', url: 'https://opendata.adsb.fi/api/v2/mil' },
+    { key: 'adsb.one:mil', name: 'adsb.one', url: 'https://api.adsb.one/v2/mil' },
+    { key: 'airplanes.live:pia', name: 'airplanes.live', url: 'https://api.airplanes.live/v2/pia' },
+    { key: 'adsb.lol:pia', name: 'adsb.lol', url: 'https://api.adsb.lol/v2/pia' },
+    { key: 'airplanes.live:ladd', name: 'airplanes.live', url: 'https://api.airplanes.live/v2/ladd' },
+    { key: 'adsb.lol:ladd', name: 'adsb.lol', url: 'https://api.adsb.lol/v2/ladd' },
   ];
   const now = Date.now();
   let total = 0;
-  await Promise.all(
-    feeds.map(async (src) => {
-      if (!canCallProvider(src.name, now)) return;
-      try {
-        const data = await fetchJson(src.url, { timeout: 6500 });
-        const ac = Array.isArray(data?.ac) ? data.ac : [];
-        if (ac.length > 0) {
-          const normalized = ac.map((item) => normalizeAdsbOneAircraft(item, src.name, now)).filter(Boolean);
-          total += mergeIntoFusedPool(normalized, src.name);
-          recordProviderOk(src.name, normalized.length);
-        }
-      } catch (err) {
-        const msg = err.message || 'error';
-        if (/429/.test(msg)) recordProviderErr(src.name, msg, true);
+  for (const src of groups) {
+    if (!canCallProvider(src.key, now)) continue;
+    try {
+      const data = await fetchJson(src.url, { timeout: 6500 });
+      const ac = Array.isArray(data?.ac) ? data.ac : [];
+      if (ac.length > 0) {
+        const normalized = ac.map((item) => normalizeAdsbOneAircraft(item, src.name, Date.now())).filter(Boolean);
+        total += mergeIntoFusedPool(normalized, src.name);
+        recordProviderOk(src.name, normalized.length);
+        recordProviderOk(src.key, normalized.length);
       }
-    }),
-  );
+    } catch (err) {
+      const msg = err.message || 'error';
+      if (/429/.test(msg)) {
+        // Back off ONLY this specific special endpoint (e.g. adsb.lol:ladd), never the whole provider!
+        providerBackoff.set(src.key, Date.now() + 240_000);
+      }
+    }
+    // Gentle 150ms spacing between calls so we respect 1 req/sec community burst limits
+    await new Promise((r) => setTimeout(r, 150));
+  }
   return total;
 }
 
-// Lane 3: Continuous rotating regional sweep across 37 high-density global hubs (2 hubs per tick across ALL healthy feeds)
+// Lane 3: Continuous rotating regional sweep across 37 high-density global hubs (commercial + private + cargo)
 export async function runRegionalHubLane(hubsPerTick = 2) {
   const batch = [];
   for (let i = 0; i < hubsPerTick; i++) {
@@ -722,12 +728,11 @@ export async function runRegionalHubLane(hubsPerTick = 2) {
   communityHubCursor = (communityHubCursor + hubsPerTick) % FUSION_HUBS.length;
 
   let total = 0;
-  await Promise.all(
-    batch.map(async ([lat, lon]) => {
-      const res = await fetchCommunityPoint(lat, lon, 250);
-      if (res?.flights?.length) total += res.flights.length;
-    }),
-  );
+  for (const [lat, lon] of batch) {
+    const res = await fetchCommunityPoint(lat, lon, 250);
+    if (res?.flights?.length) total += res.flights.length;
+    if (batch.length > 1) await new Promise((r) => setTimeout(r, 120));
+  }
   return total;
 }
 
