@@ -130,7 +130,9 @@ export default function EntityInspector({ entity, onClose }) {
             <div className="inspector-airline">
               <span>{t.flag}</span>
               <span>{t.operator}</span>
-              <span className="chip-subtle">{t.category}</span>
+              <span className={`owner-badge ${t.ownership === 'Private' ? 'badge-amber' : t.ownership === 'Public-Private' ? 'badge-violet' : 'badge-emerald'}`}>
+                {t.ownership || 'Government'}
+              </span>
             </div>
           </div>
           <button className="btn-icon" onClick={onClose} title="Close">
@@ -143,7 +145,7 @@ export default function EntityInspector({ entity, onClose }) {
             <div className="aircraft-photo-fallback" style={{ color: t.color || '#fbbf24' }}>
               <TrainFront size={44} strokeWidth={1.3} />
               <div className="fallback-model">{t.corridorName}</div>
-              <div className="fallback-sub mono">{t.origin} → {t.destination}</div>
+              <div className="fallback-sub mono">{t.serviceType || t.category} · {t.origin} → {t.destination}</div>
             </div>
           </div>
 

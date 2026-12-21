@@ -127,16 +127,24 @@ export default function MapRadar2D({
       }
     }
     if (layers.rail) {
-      // Free OpenRailwayMap real-world rail, high-speed & metro infrastructure overlay
+      // Free OpenRailwayMap real-world rail, high-speed, underground & metro infrastructure overlay
       items.push(
         L.tileLayer('https://tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', {
           attribution: '&copy; OpenRailwayMap / OpenStreetMap contributors',
+          maxNativeZoom: 19,
           maxZoom: 19,
-          opacity: 0.72,
+          opacity: 0.9,
+          zIndex: 350,
         }),
       );
       for (const cor of railCorridors) {
-        items.push(L.polyline(cor.waypoints, { color: cor.color || '#f59e0b', weight: 2.6, opacity: 0.9 }));
+        items.push(
+          L.polyline(cor.waypoints, {
+            color: cor.color || '#f59e0b',
+            weight: /metro|underground|local/i.test(cor.category || '') ? 3.2 : 2.6,
+            opacity: 0.92,
+          }),
+        );
       }
     }
     if (items.length > 0) {

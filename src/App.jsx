@@ -38,6 +38,16 @@ const QUICK_REGIONS = [
   { id: 'Oceania', label: 'Oceania', lat: -36, lon: 162, zoom: 4, scale: 2.1 },
 ];
 
+const CITY_METRO_JUMPS = [
+  { id: 'London', label: 'London Tube', lat: 51.515, lon: -0.125, zoom: 11, country: 'United Kingdom' },
+  { id: 'Paris', label: 'Paris Métro', lat: 48.86, lon: 2.34, zoom: 11, country: 'France' },
+  { id: 'Milan', label: 'Milan Metro', lat: 45.47, lon: 9.19, zoom: 11, country: 'Italy' },
+  { id: 'Rome', label: 'Rome Metro', lat: 41.90, lon: 12.49, zoom: 11, country: 'Italy' },
+  { id: 'Berlin', label: 'Berlin U-Bahn', lat: 52.52, lon: 13.38, zoom: 11, country: 'Germany' },
+  { id: 'Madrid', label: 'Madrid Metro', lat: 40.42, lon: -3.70, zoom: 11, country: 'Spain' },
+  { id: 'Delhi', label: 'Delhi Metro', lat: 28.62, lon: 77.21, zoom: 11, country: 'India' },
+];
+
 const VIEW_OPTIONS = [
   { id: 'globe', label: '3D Globe', icon: Globe2 },
   { id: 'dark', label: 'Dark Map', icon: MapIcon },
@@ -79,6 +89,7 @@ export default function App() {
   const [regionFilter, setRegionFilter] = useState('World');
   const [countryFilter, setCountryFilter] = useState('all');
   const [airlineFilter, setAirlineFilter] = useState('all');
+  const [ownershipFilter, setOwnershipFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
 
   const [selectedFlight, setSelectedFlight] = useState(null);
@@ -290,13 +301,14 @@ export default function App() {
   const filteredTrains = useMemo(() => trains.filter((t) => {
     if (regionFilter !== 'World' && t.region !== regionFilter) return false;
     if (countryFilter !== 'all' && t.country !== countryFilter) return false;
+    if (ownershipFilter !== 'all' && (t.ownership || 'Government') !== ownershipFilter) return false;
     if (statusFilter === 'delayed' && t.delayMinutes <= 0) return false;
     if (q) {
-      const hay = `${t.trainNumber} ${t.corridorName} ${t.operator} ${t.country} ${t.region || ''} ${t.origin} ${t.destination} ${t.category || ''}`.toLowerCase();
+      const hay = `${t.trainNumber} ${t.corridorName} ${t.operator} ${t.country} ${t.region || ''} ${t.origin} ${t.destination} ${t.category || ''} ${t.ownership || ''} ${t.serviceType || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
-  }), [trains, q, regionFilter, countryFilter, statusFilter]);
+  }), [trains, q, regionFilter, countryFilter, ownershipFilter, statusFilter]);
 
   const activeRoute = useMemo(() => {
     if (selectedDetails?.route?.origin && selectedDetails?.route?.dest) return selectedDetails.route;
@@ -355,7 +367,9 @@ export default function App() {
 
   const railSummary = useMemo(() => {
     const total = filteredTrains.length;
-    const metros = filteredTrains.filter((t) => /metro|subway|rapid/i.test(t.category || '')).length;
+    const metros = filteredTrains.filter((t) => /metro|underground|subway|u-bahn|rapid/i.test(t.category || '')).length;
+    const gov = filteredTrains.filter((t) => (t.ownership || 'Government') === 'Government').length;
+    const priv = filteredTrains.filter((t) => t.ownership === 'Private').length;
     const intercity = total - metros;
     const delayed = filteredTrains.filter((t) => (t.delayMinutes || 0) > 0).length;
     const onTime = Math.max(0, total - delayed);
@@ -364,6 +378,8 @@ export default function App() {
     return {
       total,
       metros,
+      gov,
+      priv,
       intercity,
       onTime,
       delayed,
@@ -398,12 +414,12 @@ export default function App() {
     if (activeTab === 'rail') {
       return [
         { label: 'Active Trains', value: railSummary.total, cls: 'warn' },
-        { label: 'Metros', value: railSummary.metros, cls: 'sky' },
-        { label: 'HSR / Intercity', value: railSummary.intercity, cls: '' },
+        { label: 'Metros / Tube', value: railSummary.metros, cls: 'sky' },
+        { label: 'Gov-Owned', value: railSummary.gov, cls: 'pos' },
+        { label: 'Private', value: railSummary.priv, cls: 'warn' },
         { label: 'On Time', value: `${railSummary.onTime} (${railSummary.onTimePct}%)`, cls: 'pos' },
         { label: 'Delayed', value: railSummary.delayed, cls: 'warn' },
         { label: 'Corridors', value: railSummary.corridors, cls: '' },
-        { label: 'Countries', value: railSummary.countries, cls: '' },
       ];
     }
     // 'all' tab
@@ -624,6 +640,32 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+
+                {layers.rail && (
+                  <>
+                    <div className="ctrl-label" style={{ marginTop: 10 }}>Zoom City Metro / Tube</div>
+                    <div className="chip-row">
+                      {CITY_METRO_JUMPS.map((city) => (
+                        <button
+                          key={city.id}
+                          className="chip"
+                          onClick={() => {
+                            if (viewOption === 'globe') setViewOption('dark');
+                            setActiveTab('rail');
+                            setLayers({ flights: false, vessels: false, rail: true });
+                            setRegionFilter('World');
+                            setCountryFilter(city.country);
+                            setOwnershipFilter('all');
+                            setAutoRotate(false);
+                            setFocusTarget({ lat: city.lat, lon: city.lon, zoom: city.zoom, scale: 3.8, nonce: Date.now() });
+                          }}
+                        >
+                          {city.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Filters */}
@@ -638,6 +680,14 @@ export default function App() {
                     <select value={airlineFilter} onChange={(e) => setAirlineFilter(e.target.value)}>
                       <option value="all">All Airlines ({airlinesList.length})</option>
                       {airlinesList.map((a) => <option key={a} value={a}>{a}</option>)}
+                    </select>
+                  )}
+                  {layers.rail && (
+                    <select value={ownershipFilter} onChange={(e) => setOwnershipFilter(e.target.value)}>
+                      <option value="all">All Rail Ownership (Gov &amp; Private)</option>
+                      <option value="Government">Government-Owned (National / Metro)</option>
+                      <option value="Private">Private / Open-Access (Italo, FlixTrain, Lumo…)</option>
+                      <option value="Public-Private">Public-Private (Eurostar, Elizabeth Line…)</option>
                     </select>
                   )}
                 </div>

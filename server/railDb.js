@@ -2,6 +2,7 @@
 // Covers: India (separate), South Asia, East Asia, Europe (incl. London, Italy, France, Germany, Spain),
 // Middle East, Africa, North America, South America, Australia (separate), and Oceania.
 import { countryFlag, stableHash } from './aviationDb.js';
+import { EUROPE_RAIL_CORRIDORS } from './europeRail.js';
 
 export const RAIL_REGIONS = [
   'World',
@@ -207,127 +208,8 @@ export const RAIL_CORRIDORS = [
     waypoints: [[6.93, 79.85], [7.29, 80.63], [6.99, 81.05]],
   },
 
-  // ===================== EUROPE (incl. London, Italy & Metros) =====================
-  {
-    id: 'uk-london-tube', region: 'Europe', name: 'London Underground (Tube — Elizabeth / Piccadilly / Central)',
-    operator: 'Transport for London (TfL)', trainName: 'TfL Elizabeth / Tube', country: 'United Kingdom',
-    category: 'Metro Rail', gauge: '1,435 mm (Standard)', electrified: '630 V DC / 25 kV AC',
-    maxSpeedKmh: 100, cruiseKmh: 52, origin: 'Heathrow Terminal 5', dest: 'Stratford / Abbey Wood',
-    distanceKm: 48, onTimePct: 91, avgDelayMin: 5, color: '#9333ea',
-    waypoints: [[51.47, -0.49], [51.51, -0.18], [51.51, -0.12], [51.52, -0.07], [51.54, 0.00], [51.49, 0.12]],
-  },
-  {
-    id: 'uk-ecml', region: 'Europe', name: 'East Coast Main Line (London–Edinburgh)',
-    operator: 'LNER', trainName: 'Azuma LNER', country: 'United Kingdom',
-    category: 'High-Speed Rail', gauge: '1,435 mm (Standard)', electrified: '25 kV AC',
-    maxSpeedKmh: 201, cruiseKmh: 175, origin: 'London King’s Cross', dest: 'Edinburgh Waverley',
-    distanceKm: 632, onTimePct: 83, avgDelayMin: 11, color: '#f43f5e',
-    waypoints: [[51.53, -0.12], [52.57, -0.25], [53.96, -1.09], [54.97, -1.62], [55.95, -3.19]],
-  },
-  {
-    id: 'uk-wcml', region: 'Europe', name: 'West Coast Main Line (London–Glasgow)',
-    operator: 'Avanti West Coast', trainName: 'Pendolino 390', country: 'United Kingdom',
-    category: 'High-Speed Rail', gauge: '1,435 mm (Standard)', electrified: '25 kV AC',
-    maxSpeedKmh: 201, cruiseKmh: 170, origin: 'London Euston', dest: 'Glasgow Central',
-    distanceKm: 645, onTimePct: 78, avgDelayMin: 15, color: '#38bdf8',
-    waypoints: [[51.53, -0.13], [52.48, -1.90], [53.48, -2.23], [54.89, -2.93], [55.86, -4.26]],
-  },
-  {
-    id: 'eu-eurostar', region: 'Europe', name: 'Eurostar Channel Tunnel (London–Paris–Brussels)',
-    operator: 'Eurostar', trainName: 'Eurostar e320', country: 'United Kingdom',
-    category: 'High-Speed Rail', gauge: '1,435 mm (Standard)', electrified: '25 kV AC',
-    maxSpeedKmh: 300, cruiseKmh: 245, origin: 'London St Pancras', dest: 'Paris Gare du Nord',
-    distanceKm: 492, onTimePct: 86, avgDelayMin: 11, color: '#fbbf24',
-    waypoints: [[51.53, -0.12], [51.09, 1.13], [50.63, 3.07], [48.88, 2.36]],
-  },
-  {
-    id: 'it-milan-metro', region: 'Europe', name: 'Milan Metro (M1 / M2 / M3 / M4)',
-    operator: 'ATM Milano', trainName: 'Milan Metro M4', country: 'Italy',
-    category: 'Metro Rail', gauge: '1,435 mm (Standard)', electrified: '750 / 1,500 V DC',
-    maxSpeedKmh: 90, cruiseKmh: 46, origin: 'Linate Airport', dest: 'San Cristoforo / Rho',
-    distanceKm: 28, onTimePct: 95, avgDelayMin: 2, color: '#f43f5e',
-    waypoints: [[45.46, 9.28], [45.46, 9.20], [45.47, 9.18], [45.48, 9.12]],
-  },
-  {
-    id: 'it-rome-metro', region: 'Europe', name: 'Rome Metro (Lines A / B / C)',
-    operator: 'ATAC Roma', trainName: 'Roma Metro A/B', country: 'Italy',
-    category: 'Metro Rail', gauge: '1,435 mm (Standard)', electrified: '1,500 V DC',
-    maxSpeedKmh: 90, cruiseKmh: 44, origin: 'Battistini', dest: 'Anagnina',
-    distanceKm: 22, onTimePct: 87, avgDelayMin: 6, color: '#fb923c',
-    waypoints: [[41.91, 12.42], [41.90, 12.47], [41.90, 12.50], [41.84, 12.59]],
-  },
-  {
-    id: 'it-frecciarossa', region: 'Europe', name: 'Italy HSR (Turin–Milan–Rome–Naples)',
-    operator: 'Trenitalia / Italo', trainName: 'Frecciarossa 1000', country: 'Italy',
-    category: 'High-Speed Rail', gauge: '1,435 mm (Standard)', electrified: '25 kV AC',
-    maxSpeedKmh: 300, cruiseKmh: 262, origin: 'Milano Centrale', dest: 'Napoli Centrale',
-    distanceKm: 775, onTimePct: 87, avgDelayMin: 9, color: '#ef4444',
-    waypoints: [[45.07, 7.68], [45.49, 9.20], [44.50, 11.34], [43.77, 11.25], [41.90, 12.50], [40.85, 14.27]],
-  },
-  {
-    id: 'fr-paris-metro', region: 'Europe', name: 'Paris Métro & RER (A / B / Grand Paris)',
-    operator: 'RATP / SNCF', trainName: 'Paris Métro / RER', country: 'France',
-    category: 'Metro Rail', gauge: '1,435 mm (Standard)', electrified: '750 V DC / 25 kV AC',
-    maxSpeedKmh: 120, cruiseKmh: 52, origin: 'CDG Airport', dest: 'La Défense / Massy',
-    distanceKm: 39, onTimePct: 89, avgDelayMin: 5, color: '#60a5fa',
-    waypoints: [[49.00, 2.57], [48.88, 2.36], [48.86, 2.34], [48.89, 2.24]],
-  },
-  {
-    id: 'fr-tgv-med', region: 'Europe', name: 'TGV Sud-Est (Paris–Lyon–Marseille)',
-    operator: 'SNCF', trainName: 'TGV INOUI 6101', country: 'France',
-    category: 'High-Speed Rail', gauge: '1,435 mm (Standard)', electrified: '25 kV AC',
-    maxSpeedKmh: 320, cruiseKmh: 268, origin: 'Paris Gare de Lyon', dest: 'Marseille St-Charles',
-    distanceKm: 775, onTimePct: 86, avgDelayMin: 10, color: '#38bdf8',
-    waypoints: [[48.84, 2.37], [47.32, 5.04], [45.76, 4.86], [43.92, 4.80], [43.30, 5.38]],
-  },
-  {
-    id: 'de-berlin-ubahn', region: 'Europe', name: 'Berlin U-Bahn / S-Bahn Rapid Transit',
-    operator: 'BVG / S-Bahn Berlin', trainName: 'Berlin U-Bahn', country: 'Germany',
-    category: 'Metro Rail', gauge: '1,435 mm (Standard)', electrified: '750 V DC',
-    maxSpeedKmh: 80, cruiseKmh: 45, origin: 'Spandau', dest: 'BER Airport',
-    distanceKm: 36, onTimePct: 90, avgDelayMin: 5, color: '#facc15',
-    waypoints: [[52.53, 13.20], [52.52, 13.38], [52.52, 13.41], [52.36, 13.51]],
-  },
-  {
-    id: 'de-ice-spine', region: 'Europe', name: 'ICE Paris–Frankfurt–Berlin–Munich',
-    operator: 'Deutsche Bahn (DB)', trainName: 'ICE 4 Sprinter', country: 'Germany',
-    category: 'High-Speed Rail', gauge: '1,435 mm (Standard)', electrified: '15 kV AC',
-    maxSpeedKmh: 300, cruiseKmh: 235, origin: 'Paris Est', dest: 'Berlin Hbf',
-    distanceKm: 1060, onTimePct: 71, avgDelayMin: 21, color: '#38bdf8',
-    waypoints: [[48.87, 2.36], [49.24, 6.99], [50.10, 8.66], [51.31, 9.45], [52.52, 13.37]],
-  },
-  {
-    id: 'es-madrid-metro', region: 'Europe', name: 'Madrid Metro & Cercanías',
-    operator: 'Metro de Madrid', trainName: 'Madrid Metro', country: 'Spain',
-    category: 'Metro Rail', gauge: '1,445 mm', electrified: '1,500 V DC',
-    maxSpeedKmh: 110, cruiseKmh: 48, origin: 'Barajas Airport', dest: 'Sol / Atocha',
-    distanceKm: 24, onTimePct: 94, avgDelayMin: 3, color: '#f43f5e',
-    waypoints: [[40.47, -3.57], [40.44, -3.69], [40.42, -3.70], [40.40, -3.69]],
-  },
-  {
-    id: 'es-ave', region: 'Europe', name: 'Madrid–Barcelona–Seville AVE',
-    operator: 'Renfe / Iryo', trainName: 'AVE 3102', country: 'Spain',
-    category: 'High-Speed Rail', gauge: '1,435 mm (Standard)', electrified: '25 kV AC',
-    maxSpeedKmh: 310, cruiseKmh: 268, origin: 'Madrid Atocha', dest: 'Barcelona Sants',
-    distanceKm: 621, onTimePct: 91, avgDelayMin: 6, color: '#a78bfa',
-    waypoints: [[40.41, -3.69], [41.66, -0.91], [41.38, 2.14]],
-  },
-  {
-    id: 'eu-ams-vienna', region: 'Europe', name: 'Amsterdam–Zurich–Vienna Nightjet / Metro',
-    operator: 'NS / SBB / ÖBB', trainName: 'ÖBB Railjet / Nightjet', country: 'Austria',
-    category: 'Intercity / Night', gauge: '1,435 mm (Standard)', electrified: '15 kV AC',
-    maxSpeedKmh: 230, cruiseKmh: 165, origin: 'Amsterdam Centraal', dest: 'Wien Hbf',
-    distanceKm: 1150, onTimePct: 84, avgDelayMin: 11, color: '#2dd4bf',
-    waypoints: [[52.38, 4.90], [50.94, 6.96], [48.14, 11.56], [47.81, 13.04], [48.18, 16.38]],
-  },
-  {
-    id: 'eu-stockholm-warsaw', region: 'Europe', name: 'Nordic & Central Metro (Stockholm–Warsaw–Prague)',
-    operator: 'SL / PKP / ČD', trainName: 'EuroCity / Pendolino', country: 'Poland',
-    category: 'Intercity / Metro', gauge: '1,435 mm (Standard)', electrified: '15 / 3 kV',
-    maxSpeedKmh: 200, cruiseKmh: 145, origin: 'Warsaw Central', dest: 'Prague Hbf',
-    distanceKm: 640, onTimePct: 82, avgDelayMin: 12, color: '#7dd3fc',
-    waypoints: [[52.23, 21.00], [50.26, 19.02], [49.82, 18.27], [50.08, 14.43]],
-  },
+  // ===================== EUROPE (45+ corridors: all London Tube lines, UK, Italy, France, Germany, Spain, Private & Gov) =====================
+  ...EUROPE_RAIL_CORRIDORS,
 
   // ===================== EAST ASIA =====================
   {
@@ -611,6 +493,8 @@ export function getGlobalRailData() {
       country: c.country,
       flag: countryFlag(c.country),
       category: c.category,
+      ownership: c.ownership || (/private|italo|flixtrain|westbahn|regiojet|lumo|iryo|journey beyond/i.test(c.operator) ? 'Private' : 'Government'),
+      serviceType: c.serviceType || (/metro|subway|u-bahn|t-bane/i.test(c.category) ? 'Metro / Underground' : /high-speed/i.test(c.category) ? 'National HSR' : 'Intercity'),
       gauge: c.gauge,
       electrified: c.electrified,
       maxSpeedKmh: c.maxSpeedKmh,
