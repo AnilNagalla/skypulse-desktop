@@ -99,6 +99,7 @@ app.get('/api/flights', async (req, res) => {
       stats: computeStats(data.flights),
       totalLive: data.totalLive || data.flights.length,
       source: data.source,
+      sourceCounts: data.sourceCounts || {},
       error: data.error,
       ts: data.ts,
     });
@@ -209,6 +210,7 @@ function buildSnapshotPayload(data) {
     },
     totalLive: data.totalLive || data.flights.length,
     source: data.source,
+    sourceCounts: data.sourceCounts || {},
     error: data.error,
     ts: Date.now(),
   };

@@ -524,120 +524,199 @@ async function fetchCommunityPoint(lat, lon, distNm = 250) {
 }
 
 let openSkyBackoffUntil = 0;
-let communityBackoffUntil = 0;
-const LIVE_STALE_MAX_MS = 10 * 60 * 1000; // Keep real live planes dead-reckoning for up to 10 min on transient API glitches
-const GLOBAL_POLL_MS = 45 * 1000; // Respect OpenSky anonymous quotas; client dead-reckoning handles smooth 60fps motion
+let milBackoffUntil = 0;
+let communityHubCursor = 0;
+const GLOBAL_POLL_MS = 45 * 1000; // Respect free API quotas; client dead-reckoning handles 60fps motion
+const FUSED_ENTRY_TTL_MS = 5 * 60 * 1000; // Keep real aircraft alive for up to 5 min as hubs round-robin
+const MAX_PLOTTED_AIRCRAFT = 8000;
 
-async function fetchCommunityHubsGentle(hubs) {
-  const map = new Map();
-  let sourceName = 'adsb.fi';
-  // Fetch in small batches of 3 with a short pause so community feeds never 429 us
-  for (let i = 0; i < hubs.length; i += 3) {
-    const batch = hubs.slice(i, i + 3);
-    const results = await Promise.all(batch.map(([lat, lon]) => fetchCommunityPoint(lat, lon, 250)));
-    for (const r of results) {
-      if (!r) continue;
-      sourceName = r.source;
-      for (const f of r.flights) {
-        if (!map.has(f.icao24)) map.set(f.icao24, f);
-      }
+// Persistent deduplicated pool of real aircraft across ALL free ADS-B networks
+const fusedPool = new Map(); // icao24 -> flight
+
+const FUSION_HUBS = [
+  [40.6, -73.8],   // New York / US East
+  [41.9, -87.9],   // Chicago / US Midwest
+  [33.9, -118.4],  // Los Angeles / US West
+  [43.7, -79.6],   // Toronto / Canada
+  [19.4, -99.1],   // Mexico City
+  [-23.4, -46.5],  // São Paulo / South America
+  [51.5, -0.4],    // London / UK
+  [50.0, 8.6],     // Frankfurt / Central Europe
+  [40.5, -3.6],    // Madrid / Iberia
+  [41.8, 12.2],    // Rome / Italy
+  [41.3, 28.8],    // Istanbul / Eastern Med
+  [25.2, 55.3],    // Dubai / Middle East
+  [24.9, 67.2],    // Karachi / Pakistan
+  [28.6, 77.1],    // Delhi / India
+  [19.1, 72.9],    // Mumbai / India
+  [1.3, 103.9],    // Singapore / SE Asia
+  [35.6, 139.7],   // Tokyo / East Asia
+  [-33.9, 151.2],  // Sydney / Australia
+  [-26.1, 28.2],   // Johannesburg / Africa
+];
+
+function mergeIntoFusedPool(incomingFlights, sourceName) {
+  let addedOrUpdated = 0;
+  for (const f of incomingFlights) {
+    if (!f || !f.icao24) continue;
+    const prev = fusedPool.get(f.icao24);
+    if (!prev) {
+      fusedPool.set(f.icao24, { ...f, sources: [sourceName] });
+      addedOrUpdated++;
+      continue;
     }
-    if (i + 3 < hubs.length) {
-      await new Promise((resolve) => setTimeout(resolve, 250));
+    // Keep fresher telemetry, and enrich sparse OpenSky records with tail/type/model/mil from community feeds
+    const newer = (f.updatedAt || 0) >= (prev.updatedAt || 0);
+    const base = newer ? f : prev;
+    const extra = newer ? prev : f;
+    const sources = Array.from(new Set([...(prev.sources || []), sourceName]));
+    fusedPool.set(f.icao24, {
+      ...base,
+      registration: base.registration || extra.registration,
+      typeCode: base.typeCode || extra.typeCode,
+      make: base.make || extra.make,
+      model: base.model || extra.model,
+      category: base.isMilitary || extra.isMilitary ? 'Military' : base.category || extra.category,
+      isMilitary: Boolean(base.isMilitary || extra.isMilitary),
+      airlineName:
+        base.airlineName && base.airlineName !== 'Unknown' && base.airlineName !== 'Private / Charter'
+          ? base.airlineName
+          : extra.airlineName || base.airlineName,
+      airlineIata: base.airlineIata || extra.airlineIata,
+      country: base.country && base.country !== 'Unknown' ? base.country : extra.country || base.country,
+      flag: base.flag && base.flag !== '🌐' ? base.flag : extra.flag || base.flag,
+      source: sources.length > 1 ? 'fused' : base.source,
+      sources,
+    });
+    addedOrUpdated++;
+  }
+  return addedOrUpdated;
+}
+
+function pruneFusedPool(now) {
+  for (const [hex, f] of fusedPool.entries()) {
+    if (now - (f.updatedAt || 0) > FUSED_ENTRY_TTL_MS) {
+      fusedPool.delete(hex);
     }
   }
-  return { flights: Array.from(map.values()), source: sourceName };
+}
+
+async function fetchGlobalMilitaryFeeds() {
+  const feeds = [
+    { name: 'airplanes.live', url: 'https://api.airplanes.live/v2/mil' },
+    { name: 'adsb.lol', url: 'https://api.adsb.lol/v2/mil' },
+    { name: 'adsb.fi', url: 'https://opendata.adsb.fi/api/v2/mil' },
+  ];
+  const now = Date.now();
+  const counts = {};
+  await Promise.all(
+    feeds.map(async (src) => {
+      try {
+        const data = await fetchJson(src.url, { timeout: 4500 });
+        const ac = Array.isArray(data?.ac) ? data.ac : [];
+        if (ac.length > 0) {
+          const normalized = ac.map((item) => normalizeAdsbOneAircraft(item, src.name, now)).filter(Boolean);
+          counts[src.name] = mergeIntoFusedPool(normalized, src.name);
+        }
+      } catch {
+        // non-fatal free feed miss
+      }
+    }),
+  );
+  return counts;
 }
 
 export async function getGlobalFlights({ force = false } = {}) {
   const now = Date.now();
-  const hasRealCache =
-    globalCache.flights.length > 20 && globalCache.source !== 'simulated';
-
   if (!force && globalCache.flights.length > 0 && now - globalCache.ts < GLOBAL_POLL_MS) {
     return globalCache;
   }
 
   let lastErr = null;
+  const activeSources = new Set();
 
-  // 1. Try live OpenSky Network global feed first (unless currently backing off after 429)
+  // 1. OpenSky Network global baseline (unless backing off after HTTP 429)
   if (now >= openSkyBackoffUntil) {
     try {
-      const flights = await fetchOpenSky(null);
-      if (flights.length > 20) {
-        const prioritized = flights
-          .sort((a, b) => (a.onGround === b.onGround ? b.altitudeFt - a.altitudeFt : a.onGround ? 1 : -1))
-          .slice(0, 5000);
-        globalCache = {
-          ts: now,
-          flights: prioritized,
-          totalLive: flights.length,
-          source: 'opensky',
-          error: null,
-        };
-        return globalCache;
+      const osFlights = await fetchOpenSky(null);
+      if (osFlights.length > 20) {
+        mergeIntoFusedPool(osFlights, 'opensky');
+        activeSources.add('opensky');
       }
     } catch (err) {
       lastErr = err;
-      // Back off on HTTP 429 / timeouts so we don't keep burning anonymous quota
       const is429 = /429/.test(err.message || '');
       openSkyBackoffUntil = now + (is429 ? 120_000 : 45_000);
     }
   }
 
-  // 2. If we have a recent real live snapshot, keep serving it instead of downgrading to 540 simulated planes!
-  if (hasRealCache && now - globalCache.ts < LIVE_STALE_MAX_MS) {
-    return {
-      ...globalCache,
-      error: lastErr
-        ? `Keeping last live ${globalCache.source} snapshot (${globalCache.flights.length} aircraft) while retrying (${lastErr.message}).`
-        : globalCache.error,
-    };
-  }
-
-  // 3. Try gentle staggered multi-hub community ADS-B blend (adsb.fi / adsb.lol / airplanes.live)
-  if (now >= communityBackoffUntil) {
-    try {
-      const hubs = [
-        [40.6, -73.8],   // New York / US East
-        [33.9, -118.4],  // Los Angeles / US West
-        [51.5, -0.4],    // London / Western Europe
-        [50.0, 8.6],     // Frankfurt / Central Europe
-        [25.2, 55.3],    // Dubai / Middle East
-        [24.9, 67.2],    // Karachi / Pakistan
-        [28.6, 77.1],    // Delhi / India
-        [35.6, 139.7],   // Tokyo / East Asia
-        [1.3, 103.9],    // Singapore / SE Asia
-        [-33.9, 151.2],  // Sydney / Australia
-        [-23.4, -46.5],  // São Paulo / South America
-        [-26.1, 28.2],   // Johannesburg / Africa
-      ];
-      const community = await fetchCommunityHubsGentle(hubs);
-      if (community.flights.length > 20) {
-        globalCache = {
-          ts: now,
-          flights: community.flights,
-          totalLive: community.flights.length,
-          source: community.source,
-          error: lastErr ? `OpenSky unavailable (${lastErr.message}); using live ${community.source}.` : null,
-        };
-        return globalCache;
-      }
-      communityBackoffUntil = now + 60_000;
-    } catch (err) {
-      lastErr = lastErr || err;
-      communityBackoffUntil = now + 60_000;
+  // 2. Global unfiltered military feeds (airplanes.live + adsb.lol + adsb.fi) — 1 tiny call each
+  if (now >= milBackoffUntil) {
+    const milCounts = await fetchGlobalMilitaryFeeds();
+    Object.keys(milCounts).forEach((s) => activeSources.add(s));
+    if (Object.keys(milCounts).length === 0) {
+      milBackoffUntil = now + 90_000;
     }
   }
 
-  // 4. Last-resort fallback: realistic global simulation (only when all live feeds are unreachable & no live cache exists)
+  // 3. Round-robin 3 global hubs across community ADS-B networks each cycle to keep coverage dense with zero 429s
+  const batchSize = 3;
+  const batch = [];
+  for (let i = 0; i < batchSize; i++) {
+    batch.push(FUSION_HUBS[(communityHubCursor + i) % FUSION_HUBS.length]);
+  }
+  communityHubCursor = (communityHubCursor + batchSize) % FUSION_HUBS.length;
+
+  await Promise.all(
+    batch.map(async ([lat, lon]) => {
+      const res = await fetchCommunityPoint(lat, lon, 250);
+      if (res && res.flights.length > 0) {
+        mergeIntoFusedPool(res.flights, res.source);
+        activeSources.add(res.source);
+      }
+    }),
+  );
+
+  // Prune stale entries older than 5 minutes
+  pruneFusedPool(now);
+
+  if (fusedPool.size > 20) {
+    const allLive = Array.from(fusedPool.values());
+    const sourceCounts = {};
+    for (const f of allLive) {
+      for (const s of f.sources || [f.source]) {
+        sourceCounts[s] = (sourceCounts[s] || 0) + 1;
+      }
+    }
+    const prioritized = allLive
+      .sort((a, b) => (a.onGround === b.onGround ? b.altitudeFt - a.altitudeFt : a.onGround ? 1 : -1))
+      .slice(0, MAX_PLOTTED_AIRCRAFT);
+
+    const srcKeys = Object.keys(sourceCounts);
+    const primarySource = srcKeys.length > 1 ? 'fused' : srcKeys[0] || 'opensky';
+
+    globalCache = {
+      ts: now,
+      flights: prioritized,
+      totalLive: allLive.length,
+      source: primarySource,
+      sourceCounts,
+      error: lastErr && !activeSources.has('opensky')
+        ? `OpenSky cooling down (${lastErr.message}); serving live fused feeds (${srcKeys.join(' + ')}).`
+        : null,
+    };
+    return globalCache;
+  }
+
+  // 4. Last-resort fallback: realistic global simulation (only when ALL free live networks are unreachable)
   const sim = getSimulatedFlights(null);
   globalCache = {
     ts: now,
     flights: sim,
     totalLive: sim.length,
     source: 'simulated',
-    error: `Live ADS-B feeds unreachable${lastErr ? ` (${lastErr.message})` : ''}. Showing ${sim.length} simulated global flights until live feeds recover.`,
+    sourceCounts: { simulated: sim.length },
+    error: `All free live ADS-B networks unreachable${lastErr ? ` (${lastErr.message})` : ''}. Showing ${sim.length} simulated global flights until feeds recover.`,
   };
   return globalCache;
 }

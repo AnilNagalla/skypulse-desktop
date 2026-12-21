@@ -73,6 +73,7 @@ export default function App() {
   const [trains, setTrains] = useState([]);
   const [stats, setStats] = useState(null);
   const [totalLive, setTotalLive] = useState(null);
+  const [sourceCounts, setSourceCounts] = useState({});
   const [source, setSource] = useState('connecting');
   const [sourceNote, setSourceNote] = useState('');
   const [lastUpdated, setLastUpdated] = useState(null);
@@ -150,6 +151,7 @@ export default function App() {
         setFlights(data.flights || []);
         setStats((prev) => ({ ...(prev || {}), ...(data.stats || {}) }));
         if (Number.isFinite(data.totalLive)) setTotalLive(data.totalLive);
+        if (data.sourceCounts) setSourceCounts(data.sourceCounts);
         setSource(data.source || 'live');
         setSourceNote(data.error || '');
         setLastUpdated(data.ts || Date.now());
@@ -189,6 +191,7 @@ export default function App() {
             if (Array.isArray(msg.trains)) setTrains(msg.trains);
             if (msg.stats) setStats(msg.stats);
             if (Number.isFinite(msg.totalLive)) setTotalLive(msg.totalLive);
+            if (msg.sourceCounts) setSourceCounts(msg.sourceCounts);
             if (msg.source) setSource(msg.source);
             setSourceNote(msg.error || '');
             setLastUpdated(msg.ts || Date.now());
@@ -364,14 +367,17 @@ export default function App() {
     return null;
   }, [selectedDetails, selectedFlight]);
 
+  const activeFeedCount = Object.keys(sourceCounts || {}).filter((k) => k !== 'simulated').length;
   const sourceLabel =
-    source === 'opensky'
-      ? 'LIVE · OPENSKY'
-      : source === 'adsb.fi' || source === 'adsb.lol' || source === 'airplanes.live'
-        ? `LIVE · ${source.toUpperCase()}`
-        : source === 'simulated'
-          ? 'GLOBAL SIM FALLBACK'
-          : 'CONNECTING…';
+    source === 'fused'
+      ? `LIVE · FUSED (${activeFeedCount} FEEDS)`
+      : source === 'opensky'
+        ? 'LIVE · OPENSKY'
+        : source === 'adsb.fi' || source === 'adsb.lol' || source === 'airplanes.live'
+          ? `LIVE · ${source.toUpperCase()}`
+          : source === 'simulated'
+            ? 'GLOBAL SIM FALLBACK'
+            : 'CONNECTING…';
   const sourceClass = source === 'simulated' ? 'pill-amber' : source === 'connecting' ? 'pill-muted' : 'pill-live';
 
   // Dynamic live summaries for the top KPI bar & contextual sub-section line
@@ -492,8 +498,12 @@ export default function App() {
 
     if (activeTab === 'flights') {
       const liveTxt = totalLive && totalLive > flightSummary.total ? ` (${totalLive.toLocaleString()} live worldwide)` : '';
+      const srcEntries = Object.entries(sourceCounts || {}).filter(([k, v]) => k !== 'simulated' && v > 0);
+      const srcTxt = srcEntries.length > 0
+        ? ` · Feeds: ${srcEntries.map(([k, v]) => `${k} ${v.toLocaleString()}`).join(' + ')}`
+        : '';
       const noteTxt = sourceNote ? ` · ${sourceNote}` : '';
-      return `Flights Summary — ${flightSummary.airborne.toLocaleString()} airborne${liveTxt}, ${flightSummary.onTime.toLocaleString()} on time (${flightSummary.onTimePct}%), ${flightSummary.delayed.toLocaleString()} delayed across ${flightSummary.airlines} airlines & ${flightSummary.countries} countries${regionTxt}${selTxt}${noteTxt}`;
+      return `Flights Summary — ${flightSummary.airborne.toLocaleString()} airborne${liveTxt}, ${flightSummary.onTime.toLocaleString()} on time (${flightSummary.onTimePct}%), ${flightSummary.delayed.toLocaleString()} delayed across ${flightSummary.airlines} airlines & ${flightSummary.countries} countries${regionTxt}${srcTxt}${selTxt}${noteTxt}`;
     }
     if (activeTab === 'vessels') {
       return `Ships & Navy Summary — ${vesselSummary.commercial} commercial vessels + ${vesselSummary.navy} naval fleet ships underway across ${vesselSummary.lanes} global ocean shipping lanes${regionTxt}${selTxt}`;
