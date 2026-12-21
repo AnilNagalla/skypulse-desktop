@@ -25,14 +25,17 @@ import EntityInspector from './components/EntityInspector.jsx';
 import { formatAltitude } from './utils/flightMotion.js';
 
 const QUICK_REGIONS = [
-  { id: 'world', label: 'World', lat: 24, lon: 12, zoom: 2, scale: 1.0 },
-  { id: 'na', label: 'N. America', lat: 38, lon: -96, zoom: 4, scale: 1.9 },
-  { id: 'eu', label: 'Europe', lat: 50, lon: 10, zoom: 4, scale: 2.2 },
-  { id: 'me', label: 'Middle East', lat: 25, lon: 52, zoom: 5, scale: 2.3 },
-  { id: 'pk', label: 'Pakistan / S. Asia', lat: 27, lon: 71, zoom: 5, scale: 2.4 },
-  { id: 'ea', label: 'East Asia', lat: 32, lon: 122, zoom: 4, scale: 2.0 },
-  { id: 'oc', label: 'Oceania', lat: -28, lon: 145, zoom: 4, scale: 2.0 },
-  { id: 'sa', label: 'S. America', lat: -18, lon: -58, zoom: 4, scale: 1.9 },
+  { id: 'World', label: 'World', lat: 24, lon: 12, zoom: 2, scale: 1.0 },
+  { id: 'North America', label: 'North America', lat: 39, lon: -96, zoom: 4, scale: 1.9 },
+  { id: 'South America', label: 'South America', lat: -18, lon: -58, zoom: 4, scale: 1.9 },
+  { id: 'Europe', label: 'Europe', lat: 49, lon: 8, zoom: 5, scale: 2.3 },
+  { id: 'Middle East', label: 'Middle East', lat: 25, lon: 50, zoom: 5, scale: 2.3 },
+  { id: 'Africa', label: 'Africa', lat: 8, lon: 18, zoom: 4, scale: 1.9 },
+  { id: 'India', label: 'India', lat: 21.5, lon: 78.5, zoom: 5, scale: 2.6 },
+  { id: 'South Asia', label: 'South Asia', lat: 27, lon: 73, zoom: 5, scale: 2.4 },
+  { id: 'East Asia', label: 'East Asia', lat: 33, lon: 120, zoom: 4, scale: 2.0 },
+  { id: 'Australia', label: 'Australia', lat: -26, lon: 134, zoom: 4, scale: 2.2 },
+  { id: 'Oceania', label: 'Oceania', lat: -36, lon: 162, zoom: 4, scale: 2.1 },
 ];
 
 const VIEW_OPTIONS = [
@@ -73,6 +76,7 @@ export default function App() {
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
 
   const [search, setSearch] = useState('');
+  const [regionFilter, setRegionFilter] = useState('World');
   const [countryFilter, setCountryFilter] = useState('all');
   const [airlineFilter, setAirlineFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -233,6 +237,7 @@ export default function App() {
   }, []);
 
   const jumpToRegion = (region) => {
+    setRegionFilter(region.id);
     setFollowSelected(false);
     setAutoRotate(false);
     setFocusTarget({ ...region, nonce: Date.now() });
@@ -283,14 +288,15 @@ export default function App() {
   }), [vessels, q, countryFilter, statusFilter]);
 
   const filteredTrains = useMemo(() => trains.filter((t) => {
+    if (regionFilter !== 'World' && t.region !== regionFilter) return false;
     if (countryFilter !== 'all' && t.country !== countryFilter) return false;
     if (statusFilter === 'delayed' && t.delayMinutes <= 0) return false;
     if (q) {
-      const hay = `${t.trainNumber} ${t.corridorName} ${t.operator} ${t.country} ${t.origin} ${t.destination}`.toLowerCase();
+      const hay = `${t.trainNumber} ${t.corridorName} ${t.operator} ${t.country} ${t.region || ''} ${t.origin} ${t.destination} ${t.category || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
-  }), [trains, q, countryFilter, statusFilter]);
+  }), [trains, q, regionFilter, countryFilter, statusFilter]);
 
   const activeRoute = useMemo(() => {
     if (selectedDetails?.route?.origin && selectedDetails?.route?.dest) return selectedDetails.route;
@@ -469,10 +475,14 @@ export default function App() {
 
               {/* Quick Regions */}
               <div className="ctrl-group">
-                <div className="ctrl-label">Rotate / Fly To Region</div>
+                <div className="ctrl-label">Region ({regionFilter})</div>
                 <div className="region-grid">
                   {QUICK_REGIONS.map((r) => (
-                    <button key={r.id} className="region-btn" onClick={() => jumpToRegion(r)}>
+                    <button
+                      key={r.id}
+                      className={`region-btn ${regionFilter === r.id ? 'active' : ''}`}
+                      onClick={() => jumpToRegion(r)}
+                    >
                       {r.label}
                     </button>
                   ))}
@@ -550,7 +560,7 @@ export default function App() {
                     ))}
 
                   {(activeTab === 'rail' || (activeTab === 'all' && layers.rail && !layers.flights && !layers.vessels)) &&
-                    filteredTrains.slice(0, 45).map((t) => (
+                    filteredTrains.map((t) => (
                       <button
                         key={t.id}
                         className={`flight-row ${selectedEntity?.id === t.id ? 'selected' : ''}`}

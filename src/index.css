@@ -821,3 +821,10 @@ body {
   font-size: 11px;
   color: var(--text-secondary);
 }
+
+.region-btn.active {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(37, 99, 235, 0.28);
+  font-weight: 600;
+}
