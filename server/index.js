@@ -279,10 +279,10 @@ async function startCollectorJobs() {
     runRegionalHubLane(1).catch(() => {});
   }, 2_200);
 
-  // Lane 4: Push freshly accumulated & deduplicated snapshot to all connected UI windows (every 10s)
+  // Lane 4: Push freshly accumulated & deduplicated snapshot to all connected UI windows (every 25s so UI stays responsive)
   setInterval(() => {
     broadcastCurrentSnapshot();
-  }, 10_000);
+  }, 25_000);
 }
 
 server.listen(PORT, () => {

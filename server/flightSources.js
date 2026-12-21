@@ -12,12 +12,15 @@ import {
   buildEstimatedYearAndAge,
   stableHash,
 } from './aviationDb.js';
+import { lookupLocalAirportName } from './airportsDb.js';
 
 const FETCH_TIMEOUT_MS = 5500;
 const ENRICH_CACHE_TTL_MS = 30 * 60 * 1000;
+const ROUTE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const GLOBAL_CACHE_TTL_MS = 10 * 1000;
 
 const enrichCache = new Map();
+const routeCache = new Map(); // callsign -> { ts, route }
 let globalCache = { ts: 0, flights: [], source: 'initializing', error: null };
 let openSkyToken = { value: null, expiresAt: 0 };
 
@@ -640,7 +643,7 @@ async function fetchCommunityPoint(lat, lon, distNm = 250, { allowAdsbLol = true
 let communityHubCursor = 0;
 const GLOBAL_POLL_MS = 45 * 1000;
 const FUSED_ENTRY_TTL_MS = 20 * 60 * 1000; // 20 min TTL so rotating global hubs accumulate instead of expiring mid-cycle!
-const MAX_PLOTTED_AIRCRAFT = 15000; // Show ALL real unique aircraft we accumulate (up to 15,000!)
+const MAX_PLOTTED_AIRCRAFT = 4500; // Plot top 4,500 airborne-first for silky-smooth rendering; totalLive keeps the full count!
 
 // Persistent deduplicated pool of real aircraft across ALL free ADS-B networks
 const fusedPool = new Map(); // icao24 -> flight
@@ -938,62 +941,70 @@ export async function getViewportFlights({ lat, lon, radiusNm = 250, bounds = nu
   };
 }
 
-export async function enrichFlightDetails({ icao24, callsign, baseFlight = null }) {
-  const key = `${String(icao24 || '').toLowerCase()}-${String(callsign || '').toUpperCase()}`;
-  const cached = enrichCache.get(key);
-  if (cached && Date.now() - cached.ts < ENRICH_CACHE_TTL_MS) {
-    return cached.data;
-  }
+// Fast single-aircraft live lookup called ONLY when the user clicks a flight.
+// Fetches fresh cruising altitude, vertical rate, ground speed, heading, squawk & position.
+async function fetchSingleAircraftLive(icao24) {
+  const hex = String(icao24 || '').toLowerCase().trim();
+  if (!hex || hex.length !== 6) return null;
 
+  const sources = [
+    { name: 'adsb.fi', url: `https://opendata.adsb.fi/api/v2/icao/${hex}`, paced: true },
+    { name: 'adsb.lol', url: `https://api.adsb.lol/v2/hex/${hex}`, paced: false },
+  ];
+
+  for (const src of sources) {
+    try {
+      const data = src.paced
+        ? await fetchAdsbFiPaced(src.url, 2500)
+        : await fetchJson(src.url, { timeout: 2500 });
+      const ac = extractAircraftArray(data);
+      if (ac.length > 0) {
+        const normalized = normalizeAdsbOneAircraft(ac[0], src.name, Date.now());
+        if (normalized) {
+          mergeIntoFusedPool([normalized], src.name);
+          return { raw: ac[0], flight: normalized, source: src.name };
+        }
+      }
+    } catch {
+      // fall through to backup source
+    }
+  }
+  return null;
+}
+
+export async function enrichFlightDetails({ icao24, callsign, baseFlight = null }) {
   const cleanHex = String(icao24 || '').toLowerCase();
   const cleanCs = String(callsign || '').trim().toUpperCase();
+  const key = `${cleanHex}-${cleanCs}`;
 
-  let adsbAircraft = null;
+  // 1. Always try to grab fresh real-time cruising altitude/speed/position for the clicked aircraft
+  //    plus look up the callsign route ONLY if not already cached in our 24h routeCache.
+  let liveUpdate = null;
   let adsbRoute = null;
-  let hexDbAircraft = null;
-  let photoUrl = null;
-  let photoPhotographer = null;
   let liveRegistryUsed = false;
 
-  // Query free public aircraft registries & photo feeds in parallel
+  const cachedRoute = cleanCs ? routeCache.get(cleanCs) : null;
+  const hasCachedRoute = cachedRoute && Date.now() - cachedRoute.ts < ROUTE_CACHE_TTL_MS;
+  if (hasCachedRoute) {
+    adsbRoute = cachedRoute.route;
+  }
+
   const tasks = [
-    cleanHex
-      ? fetchJson(`https://api.adsbdb.com/v0/aircraft/${cleanHex}`, { timeout: 3500 })
-          .then((r) => {
-            if (r?.response?.aircraft) {
-              adsbAircraft = r.response.aircraft;
-              liveRegistryUsed = true;
-            }
-          })
-          .catch(() => {})
-      : null,
-    cleanCs
-      ? fetchJson(`https://api.adsbdb.com/v0/callsign/${cleanCs}`, { timeout: 3500 })
+    fetchSingleAircraftLive(cleanHex).then((res) => {
+      if (res) {
+        liveUpdate = res;
+        liveRegistryUsed = true;
+      }
+    }),
+    !hasCachedRoute && cleanCs && !baseFlight?.origin
+      ? fetchJson(`https://api.adsbdb.com/v0/callsign/${cleanCs}`, { timeout: 1600 })
           .then((r) => {
             if (r?.response?.flightroute) {
               adsbRoute = r.response.flightroute;
+              routeCache.set(cleanCs, { ts: Date.now(), route: adsbRoute });
               liveRegistryUsed = true;
-            }
-          })
-          .catch(() => {})
-      : null,
-    cleanHex
-      ? fetchJson(`https://hexdb.io/api/v1/aircraft/${cleanHex}`, { timeout: 3500 })
-          .then((r) => {
-            if (r && (r.Registration || r.Type || r.RegisteredOwners)) {
-              hexDbAircraft = r;
-              liveRegistryUsed = true;
-            }
-          })
-          .catch(() => {})
-      : null,
-    cleanHex
-      ? fetchJson(`https://api.planespotters.net/pub/photos/hex/${cleanHex}`, { timeout: 3500 })
-          .then((r) => {
-            const p = r?.photos?.[0];
-            if (p?.thumbnail_large?.src || p?.thumbnail?.src) {
-              photoUrl = p.thumbnail_large?.src || p.thumbnail?.src;
-              photoPhotographer = p.photographer || null;
+            } else {
+              routeCache.set(cleanCs, { ts: Date.now(), route: null });
             }
           })
           .catch(() => {})
@@ -1002,7 +1013,33 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
 
   await Promise.all(tasks);
 
-  const flight = baseFlight || {};
+  const cached = enrichCache.get(key);
+  const flight = liveUpdate?.flight
+    ? { ...(baseFlight || {}), ...liveUpdate.flight }
+    : baseFlight || {};
+
+  // Fast return if static details are already cached and only live telemetry refreshed
+  if (cached && Date.now() - cached.ts < ENRICH_CACHE_TTL_MS && !adsbRoute) {
+    return {
+      ...cached.data,
+      liveTelemetry: liveUpdate?.flight
+        ? {
+            lat: liveUpdate.flight.lat,
+            lon: liveUpdate.flight.lon,
+            altitudeFt: liveUpdate.flight.altitudeFt,
+            speedKts: liveUpdate.flight.speedKts,
+            heading: liveUpdate.flight.heading,
+            verticalRateFpm: liveUpdate.flight.verticalRateFpm,
+            onGround: liveUpdate.flight.onGround,
+            squawk: liveUpdate.flight.squawk,
+            updatedAt: liveUpdate.flight.updatedAt,
+            source: liveUpdate.source,
+          }
+        : null,
+      enrichedAt: Date.now(),
+    };
+  }
+
   const airline =
     detectAirlineFromCallsign(cleanCs) ||
     (adsbRoute?.airline?.name
@@ -1020,25 +1057,19 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
         }
       : null);
 
-  const typeCode = String(
-    adsbAircraft?.icao_type || hexDbAircraft?.ICAOTypeCode || flight.typeCode || 'B738',
-  ).toUpperCase();
+  const typeCode = String(flight.typeCode || liveUpdate?.raw?.t || 'B738').toUpperCase();
   const spec = AIRCRAFT_SPECS[typeCode] || AIRCRAFT_SPECS.B738;
 
-  const make = adsbAircraft?.manufacturer || hexDbAircraft?.Manufacturer || flight.make || spec.make;
-  const model = adsbAircraft?.type || hexDbAircraft?.Type || flight.model || spec.model;
-  const registration =
-    adsbAircraft?.registration || hexDbAircraft?.Registration || flight.registration || `REG-${cleanHex.toUpperCase()}`;
-  const registeredOwner =
-    adsbAircraft?.registered_owner || hexDbAircraft?.RegisteredOwners || null;
-  const ownerCountry =
-    adsbAircraft?.registered_owner_country_name || airline?.country || flight.country || 'International';
+  const make = flight.make || spec.make;
+  const model = flight.model || liveUpdate?.raw?.desc || spec.model;
+  const registration = flight.registration || liveUpdate?.raw?.r || `REG-${cleanHex.toUpperCase()}`;
+  const registeredOwner = liveUpdate?.raw?.ownOp || null;
+  const ownerCountry = airline?.country || flight.country || 'International';
 
-  if (!photoUrl && adsbAircraft?.url_photo) {
-    photoUrl = adsbAircraft.url_photo;
-  }
+  const photoUrl = cached?.data?.photoUrl || null;
+  const photoPhotographer = cached?.data?.photoPhotographer || null;
 
-  // Year built / age (prefer live year from adsb.fi v3, otherwise clearly labeled estimate)
+  // Year built / age (prefer live year from adsb.fi v3/v2, otherwise clearly labeled estimate)
   const estAgeInfo = buildEstimatedYearAndAge(cleanHex, typeCode, airline);
   const currentYear = new Date().getFullYear();
   const hasLiveYear = Number.isFinite(flight.yearBuilt) && flight.yearBuilt > 1950 && flight.yearBuilt <= currentYear;
@@ -1050,34 +1081,32 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
       }
     : estAgeInfo;
 
-  // Origin / Destination route resolution
+  // Origin / Destination route resolution — enrich airport names from LOCAL airportsDb.js
+  const resolveAirport = (ap) => {
+    if (!ap) return null;
+    const iata = ap.iata_code || ap.iata || ap.icao_code || ap.icao;
+    const icao = ap.icao_code || ap.icao || null;
+    const local = (iata && AIRPORT_BY_IATA[iata]) || (icao && AIRPORT_BY_ICAO[icao]) || null;
+    return {
+      iata: iata || local?.iata || icao,
+      icao: icao || local?.icao || null,
+      name: lookupLocalAirportName(iata || local?.iata, ap.name || local?.name || null),
+      city: local?.city || ap.municipality || ap.city || ap.name || iata,
+      country: local?.country || ap.country_name || ap.country || null,
+      flag: local?.flag || countryFlag(ap.country_name || ap.country || local?.country),
+      lat: Number.isFinite(Number(ap.latitude)) ? Number(ap.latitude) : Number.isFinite(ap.lat) ? ap.lat : local?.lat,
+      lon: Number.isFinite(Number(ap.longitude)) ? Number(ap.longitude) : Number.isFinite(ap.lon) ? ap.lon : local?.lon,
+      delayBias: local?.delayBias ?? 2,
+    };
+  };
+
   const origin = adsbRoute?.origin
-    ? {
-        iata: adsbRoute.origin.iata_code || adsbRoute.origin.icao_code,
-        icao: adsbRoute.origin.icao_code,
-        name: adsbRoute.origin.name || null,
-        city: adsbRoute.origin.municipality || adsbRoute.origin.name,
-        country: adsbRoute.origin.country_name,
-        flag: countryFlag(adsbRoute.origin.country_name),
-        lat: Number(adsbRoute.origin.latitude),
-        lon: Number(adsbRoute.origin.longitude),
-        delayBias: AIRPORT_BY_IATA[adsbRoute.origin.iata_code]?.delayBias ?? 2,
-      }
-    : flight.origin || AIRPORT_BY_ICAO[cleanCs.slice(0, 4)] || null;
+    ? resolveAirport(adsbRoute.origin)
+    : resolveAirport(flight.origin || AIRPORT_BY_ICAO[cleanCs.slice(0, 4)] || null);
 
   const dest = adsbRoute?.destination
-    ? {
-        iata: adsbRoute.destination.iata_code || adsbRoute.destination.icao_code,
-        icao: adsbRoute.destination.icao_code,
-        name: adsbRoute.destination.name || null,
-        city: adsbRoute.destination.municipality || adsbRoute.destination.name,
-        country: adsbRoute.destination.country_name,
-        flag: countryFlag(adsbRoute.destination.country_name),
-        lat: Number(adsbRoute.destination.latitude),
-        lon: Number(adsbRoute.destination.longitude),
-        delayBias: AIRPORT_BY_IATA[adsbRoute.destination.iata_code]?.delayBias ?? 2,
-      }
-    : flight.dest || null;
+    ? resolveAirport(adsbRoute.destination)
+    : resolveAirport(flight.dest || null);
 
   const ownership = detectOwnershipStatus({
     registeredOwner,
@@ -1167,7 +1196,7 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
       builtYear: ageInfo.builtYear,
       ageYears: ageInfo.ageYears,
       ageSource: ageInfo.ageSource,
-      serialNumber: adsbAircraft?.serial_number || hexDbAircraft?.SerialNumber || null,
+      serialNumber: null,
     },
     photoUrl,
     photoPhotographer,
@@ -1184,10 +1213,24 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
       scheduledArrIso: new Date(scheduledArrMs).toISOString(),
       estimatedArrIso: new Date(estimatedArrMs).toISOString(),
       timeSourceLabel: adsbRoute
-        ? 'Computed from live route distance, speed & delay profile'
+        ? 'Live telemetry + local airport directory & route schedule profile'
         : 'Estimated from airframe position & airline schedule profile',
-      liveRouteSource: adsbRoute ? 'adsbdb.com' : flight.origin ? 'simulated' : 'unavailable',
+      liveRouteSource: adsbRoute ? 'cached/local' : flight.origin ? 'simulated' : 'unavailable',
     },
+    liveTelemetry: liveUpdate?.flight
+      ? {
+          lat: liveUpdate.flight.lat,
+          lon: liveUpdate.flight.lon,
+          altitudeFt: liveUpdate.flight.altitudeFt,
+          speedKts: liveUpdate.flight.speedKts,
+          heading: liveUpdate.flight.heading,
+          verticalRateFpm: liveUpdate.flight.verticalRateFpm,
+          onGround: liveUpdate.flight.onGround,
+          squawk: liveUpdate.flight.squawk,
+          updatedAt: liveUpdate.flight.updatedAt,
+          source: liveUpdate.source,
+        }
+      : null,
     delay,
     liveRegistryUsed,
     enrichedAt: nowMs,

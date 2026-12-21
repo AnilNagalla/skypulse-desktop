@@ -1,5 +1,6 @@
 // Comprehensive global aviation reference data used to enrich live ADS-B telemetry.
-// External registries (adsbdb.com, hexdb.io, planespotters.net) override these when available.
+// Airport names are stored locally in airportsDb.js for zero-latency lookups.
+import { AIRPORT_NAMES_BY_IATA } from './airportsDb.js';
 
 export const AIRLINES = {
   // North America
@@ -299,8 +300,12 @@ export const HUB_AIRPORTS = [
   { iata: 'TUN', icao: 'DTTA', city: 'Tunis', country: 'Tunisia', flag: '🇹🇳', lat: 36.851, lon: 10.2272, delayBias: 5 },
 ];
 
-export const AIRPORT_BY_IATA = Object.fromEntries(HUB_AIRPORTS.map((a) => [a.iata, a]));
-export const AIRPORT_BY_ICAO = Object.fromEntries(HUB_AIRPORTS.map((a) => [a.icao, a]));
+export const AIRPORT_BY_IATA = Object.fromEntries(
+  HUB_AIRPORTS.map((a) => [a.iata, { ...a, name: a.name || AIRPORT_NAMES_BY_IATA[a.iata] || `${a.city} Airport` }]),
+);
+export const AIRPORT_BY_ICAO = Object.fromEntries(
+  HUB_AIRPORTS.map((a) => [a.icao, { ...a, name: a.name || AIRPORT_NAMES_BY_IATA[a.iata] || `${a.city} Airport` }]),
+);
 
 export const COUNTRY_FLAGS = {
   'United States': '🇺🇸',

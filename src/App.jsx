@@ -210,29 +210,10 @@ export default function App() {
     if (updated) setSelectedFlight(updated);
   }, [flights]);
 
-  const handleViewportChange = useCallback((vp) => {
-    if (vpTimerRef.current) clearTimeout(vpTimerRef.current);
-    vpTimerRef.current = setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({
-          mode: 'viewport',
-          lat: String(vp.lat),
-          lon: String(vp.lon),
-          radiusNm: String(vp.radiusNm || 250),
-        });
-        if (Number.isFinite(vp.lamin)) {
-          params.set('lamin', String(vp.lamin));
-          params.set('lomin', String(vp.lomin));
-          params.set('lamax', String(vp.lamax));
-          params.set('lomax', String(vp.lomax));
-        }
-        const res = await fetch(`/api/flights?${params.toString()}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.source && data.source !== 'simulated') mergeViewportFlights(data.flights);
-      } catch {}
-    }, 650);
-  }, [mergeViewportFlights]);
+  const handleViewportChange = useCallback(() => {
+    // Background collector already gathers global flights continuously; avoid extra live HTTP
+    // calls on pan/zoom so the map stays responsive and never stalls.
+  }, []);
 
   const handleSelectFlight = useCallback(async (flight) => {
     if (!flight) return;
@@ -245,7 +226,15 @@ export default function App() {
     try {
       const qs = new URLSearchParams({ callsign: flight.callsign || '', lat: String(flight.lat), lon: String(flight.lon) });
       const res = await fetch(`/api/flight/${encodeURIComponent(flight.icao24)}?${qs.toString()}`);
-      if (res.ok) setSelectedDetails(await res.json());
+      if (res.ok) {
+        const data = await res.json();
+        setSelectedDetails(data);
+        if (data.liveTelemetry) {
+          setSelectedFlight((prev) =>
+            prev && prev.icao24 === flight.icao24 ? { ...prev, ...data.liveTelemetry } : prev,
+          );
+        }
+      }
     } catch {} finally {
       setDetailsLoading(false);
     }
