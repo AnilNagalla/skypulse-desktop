@@ -177,6 +177,20 @@ app.get('/api/stats', (_req, res) => {
   });
 });
 
+app.get('/api/sources', (_req, res) => {
+  const snap = getCurrentFusedSnapshot();
+  res.json({
+    source: snap.source,
+    totalLive: snap.totalLive,
+    commercial: snap.commercialCount ?? snap.flights.filter((f) => !f.isMilitary).length,
+    military: snap.militaryCount ?? snap.flights.filter((f) => f.isMilitary).length,
+    plotted: snap.flights.length,
+    sourceCounts: snap.sourceCounts || {},
+    providerHealth: snap.providerHealth || {},
+    ts: Date.now(),
+  });
+});
+
 // Serve built React UI in production / Electron packaged mode
 const distDir = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distDir)) {
@@ -224,18 +238,6 @@ function buildSnapshotPayload(data) {
   };
 }
 
-app.get('/api/sources', (_req, res) => {
-  const snap = getCurrentFusedSnapshot();
-  res.json({
-    source: snap.source,
-    totalLive: snap.totalLive,
-    plotted: snap.flights.length,
-    sourceCounts: snap.sourceCounts || {},
-    providerHealth: snap.providerHealth || {},
-    ts: Date.now(),
-  });
-});
-
 function broadcastCurrentSnapshot() {
   const snap = getCurrentFusedSnapshot();
   lastGlobalSnapshot = snap;
@@ -249,41 +251,42 @@ wss.on('connection', async (ws) => {
 });
 
 async function startCollectorJobs() {
-  // 1. Prioritize commercial global feeds first so the sky fills with thousands of commercial flights immediately
+  // 1. Prioritize commercial global hubs first so the map fills with thousands of commercial flights immediately
   await Promise.allSettled([
     runOpenSkyLane(),
-    runRegionalHubLane(4),
+    runRegionalHubLane(6),
   ]);
   broadcastCurrentSnapshot();
 
-  // 2. Run global unfiltered /mil, /pia, /ladd sweeps slightly staggered so they enrich without blocking commercial hubs
+  // 2. Run global unfiltered /mil, /ladd, /pia sweeps staggered slightly after commercial baseline
   setTimeout(() => {
     runGlobalSpecialLane().then(() => broadcastCurrentSnapshot()).catch(() => {});
-  }, 2_500);
+  }, 4_000);
 
-  // Lane 1: OpenSky global baseline (every 60s, independent backoff on 429)
+  // Lane 1: OpenSky global baseline (every 75s, independent backoff if unreachable or 429)
   setInterval(() => {
     runOpenSkyLane().catch(() => {});
-  }, 60_000);
+  }, 75_000);
 
-  // Lane 2: Unfiltered global /v2/mil, /v2/pia, /v2/ladd sweeps (every 60s)
+  // Lane 2: Unfiltered global /v2/mil, /v2/ladd, /v2/pia sweeps (every 4 min to respect adsb.lol 500/day free quota)
   setInterval(() => {
     runGlobalSpecialLane().catch(() => {});
-  }, 60_000);
+  }, 240_000);
 
-  // Lane 3: Continuous rotating regional sweep across 37 global hubs (every 15s, ALL 4 healthy networks in parallel)
+  // Lane 3: Continuous rotating commercial/cargo/private sweep across 50 global hubs via adsb.fi v3
+  // 1 hub every 2.2s = ~0.45 req/sec (well below adsb.fi's 1 req/sec limit); full world sweep every ~110s!
   setInterval(() => {
-    runRegionalHubLane(2).catch(() => {});
-  }, 15_000);
+    runRegionalHubLane(1).catch(() => {});
+  }, 2_200);
 
-  // Lane 4: Push freshly accumulated & deduplicated snapshot to all connected UI windows (every 12s)
+  // Lane 4: Push freshly accumulated & deduplicated snapshot to all connected UI windows (every 10s)
   setInterval(() => {
     broadcastCurrentSnapshot();
-  }, 12_000);
+  }, 10_000);
 }
 
 server.listen(PORT, () => {
   console.log(`World Radar server listening on http://localhost:${PORT}`);
-  console.log('Starting continuous multi-lane ADS-B collector (OpenSky + airplanes.live + adsb.lol + adsb.fi + adsb.one)...');
+  console.log('Starting multi-lane ADS-B collector (adsb.fi v3 + adsb.lol + OpenSky optional)...');
   startCollectorJobs();
 });

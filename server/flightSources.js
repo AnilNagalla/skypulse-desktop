@@ -476,14 +476,47 @@ function normalizeAdsbOneAircraft(ac, sourceName, now) {
     delayStatus: delayProfile.liveStatus,
     delayTone: delayProfile.tone,
     onTimePct: delayProfile.onTimePct,
+    yearBuilt: ac.year && Number.isFinite(Number(ac.year)) ? Number(ac.year) : null,
     updatedAt: now,
     source: sourceName,
   };
 }
 
 // Per-provider independent health & rate-limit backoff so one provider's 429 never slows others
-const providerBackoff = new Map(); // name -> timestamp when eligible again
-const providerStats = new Map();   // name -> { lastOk, lastErr, lastCount, totalHits }
+const providerBackoff = new Map(); // key -> timestamp when eligible again
+const providerStats = new Map();   // name -> { lastOk, lastErr, lastCount, totalHits, status }
+
+const AIRPLANES_LIVE_API_KEY = process.env.AIRPLANES_LIVE_API_KEY || '';
+const ADSB_FI_MIN_GAP_MS = 1150; // adsb.fi public limit: 1 req/sec
+const ADSB_LOL_BG_MIN_GAP_MS = 210_000; // Budget ~500 req/day anonymous quota for background sweeps
+
+let lastAdsbFiCallTs = 0;
+let adsbFiQueue = Promise.resolve();
+let lastAdsbLolBgTs = 0;
+
+// Mark providers that are verified unavailable without a paid/issued key
+if (!AIRPLANES_LIVE_API_KEY) {
+  providerStats.set('airplanes.live', {
+    lastOk: null,
+    lastErr: 'Requires API key (HTTP 403 anonymous). Set AIRPLANES_LIVE_API_KEY to enable.',
+    lastCount: 0,
+    totalHits: 0,
+    disabled: true,
+  });
+}
+providerStats.set('adsb.one', {
+  lastOk: null,
+  lastErr: 'Blocked by Cloudflare (HTTP 403) on automated fetches.',
+  lastCount: 0,
+  totalHits: 0,
+  disabled: true,
+});
+
+function extractAircraftArray(data) {
+  if (Array.isArray(data?.ac)) return data.ac;
+  if (Array.isArray(data?.aircraft)) return data.aircraft;
+  return [];
+}
 
 function canCallProvider(name, now = Date.now()) {
   return now >= (providerBackoff.get(name) || 0);
@@ -496,6 +529,7 @@ function recordProviderOk(name, count) {
     lastErr: null,
     lastCount: count,
     totalHits: prev.totalHits + 1,
+    disabled: false,
   });
 }
 
@@ -503,6 +537,19 @@ function recordProviderErr(name, errMsg, is429 = false) {
   const prev = providerStats.get(name) || { totalHits: 0, lastCount: 0, lastOk: null };
   providerStats.set(name, { ...prev, lastErr: errMsg });
   providerBackoff.set(name, Date.now() + (is429 ? 180_000 : 45_000));
+}
+
+// Serialized pacing wrapper for adsb.fi so concurrent hub + /mil calls never exceed 1 req/sec
+function fetchAdsbFiPaced(url, timeout = 8000) {
+  const run = async () => {
+    const waitMs = Math.max(0, lastAdsbFiCallTs + ADSB_FI_MIN_GAP_MS - Date.now());
+    if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+    lastAdsbFiCallTs = Date.now();
+    return fetchJson(url, { timeout });
+  };
+  const next = adsbFiQueue.then(run, run);
+  adsbFiQueue = next.catch(() => {});
+  return next;
 }
 
 async function fetchOpenSky(bounds = null) {
@@ -524,15 +571,32 @@ async function fetchOpenSky(bounds = null) {
   return flights;
 }
 
-// Additive multi-provider point fetch: queries ALL healthy free networks in parallel and fuses them!
-async function fetchCommunityPoint(lat, lon, distNm = 250) {
+// Query verified free point feeds and fuse results into the persistent global pool
+async function fetchCommunityPoint(lat, lon, distNm = 250, { allowAdsbLol = true } = {}) {
   const clampedDist = Math.max(50, Math.min(250, Math.round(distNm)));
   const sources = [
-    { name: 'airplanes.live', url: `https://api.airplanes.live/v2/point/${lat.toFixed(2)}/${lon.toFixed(2)}/${clampedDist}` },
-    { name: 'adsb.fi', url: `https://opendata.adsb.fi/api/v2/lat/${lat.toFixed(2)}/lon/${lon.toFixed(2)}/dist/${clampedDist}` },
-    { name: 'adsb.lol', url: `https://api.adsb.lol/v2/lat/${lat.toFixed(2)}/lon/${lon.toFixed(2)}/dist/${clampedDist}` },
-    { name: 'adsb.one', url: `https://api.adsb.one/v2/point/${lat.toFixed(2)}/${lon.toFixed(2)}/${clampedDist}` },
+    {
+      name: 'adsb.fi',
+      // Use official v3 endpoint (returns `ac` array + `ownOp` + `year`).
+      url: `https://opendata.adsb.fi/api/v3/lat/${lat.toFixed(2)}/lon/${lon.toFixed(2)}/dist/${clampedDist}`,
+      paced: true,
+    },
   ];
+  if (allowAdsbLol) {
+    sources.push({
+      name: 'adsb.lol',
+      url: `https://api.adsb.lol/v2/point/${lat.toFixed(2)}/${lon.toFixed(2)}/${clampedDist}`,
+      paced: false,
+    });
+  }
+  if (AIRPLANES_LIVE_API_KEY) {
+    sources.push({
+      name: 'airplanes.live',
+      url: `https://api.airplanes.live/v2/point/${lat.toFixed(2)}/${lon.toFixed(2)}/${clampedDist}`,
+      headers: { 'api-auth': AIRPLANES_LIVE_API_KEY },
+      paced: false,
+    });
+  }
 
   const now = Date.now();
   const combined = [];
@@ -543,10 +607,13 @@ async function fetchCommunityPoint(lat, lon, distNm = 250) {
       const epKey = `${src.name}:point`;
       if (!canCallProvider(epKey, now)) return;
       try {
-        const data = await fetchJson(src.url, { timeout: 6500 });
-        const ac = Array.isArray(data?.ac) ? data.ac : [];
+        const data = src.paced
+          ? await fetchAdsbFiPaced(src.url, 8000)
+          : await fetchJson(src.url, { timeout: 7500, headers: src.headers });
+        const ac = extractAircraftArray(data);
         if (ac.length > 0) {
-          const flights = ac.map((item) => normalizeAdsbOneAircraft(item, src.name, now)).filter(Boolean);
+          const ts = Date.now();
+          const flights = ac.map((item) => normalizeAdsbOneAircraft(item, src.name, ts)).filter(Boolean);
           if (flights.length > 0) {
             mergeIntoFusedPool(flights, src.name);
             combined.push(...flights);
@@ -557,6 +624,7 @@ async function fetchCommunityPoint(lat, lon, distNm = 250) {
       } catch (err) {
         const msg = err.message || 'error';
         recordProviderErr(epKey, msg, /429/.test(msg));
+        recordProviderErr(src.name, msg, /429/.test(msg));
       }
     }),
   );
@@ -584,29 +652,42 @@ const FUSION_HUBS = [
   [32.9, -97.0],   // Dallas / US South
   [39.8, -104.7],  // Denver / US Mountain
   [33.9, -118.4],  // Los Angeles / US West
+  [37.6, -122.4],  // San Francisco / US Bay Area
   [47.5, -122.3],  // Seattle / Pacific NW
+  [29.9, -95.3],   // Houston / Gulf
+  [25.8, -80.3],   // Miami / Caribbean
+  [42.4, -71.0],   // Boston / New England
+  [38.9, -77.4],   // Washington DC / Mid-Atlantic
+  [33.4, -112.0],  // Phoenix / US Desert SW
   [43.7, -79.6],   // Toronto / Canada
   [19.4, -99.1],   // Mexico City
-  [25.8, -80.3],   // Miami / Caribbean
   [-23.4, -46.5],  // São Paulo / South America
   [-34.8, -58.5],  // Buenos Aires / South America
   [4.7, -74.1],    // Bogotá / Northern S. America
   [51.5, -0.4],    // London / UK
   [49.0, 2.5],     // Paris / Western Europe
+  [52.3, 4.8],     // Amsterdam / Benelux
   [50.0, 8.6],     // Frankfurt / Central Europe
+  [48.3, 11.8],    // Munich / Southern Germany
+  [47.5, 8.5],     // Zurich / Alps
   [40.5, -3.6],    // Madrid / Iberia
   [41.8, 12.2],    // Rome / Italy
   [59.6, 17.9],    // Stockholm / Nordics
   [41.3, 28.8],    // Istanbul / Eastern Med
   [25.2, 55.3],    // Dubai / Middle East
+  [25.3, 51.6],    // Doha / Persian Gulf
+  [21.7, 39.2],    // Jeddah / Red Sea
   [24.9, 67.2],    // Karachi / Pakistan
   [31.5, 74.4],    // Lahore / Pakistan
   [28.6, 77.1],    // Delhi / India
   [19.1, 72.9],    // Mumbai / India
   [13.0, 77.7],    // Bengaluru / South India
   [1.3, 103.9],    // Singapore / SE Asia
+  [2.7, 101.7],    // Kuala Lumpur / Malaysia
   [13.7, 100.7],   // Bangkok / SE Asia
+  [14.5, 121.0],   // Manila / Philippines
   [22.3, 113.9],   // Hong Kong / Pearl River
+  [25.1, 121.2],   // Taipei / Taiwan
   [31.1, 121.8],   // Shanghai / East China
   [35.6, 139.7],   // Tokyo / Japan
   [37.5, 126.4],   // Seoul / Korea
@@ -637,6 +718,7 @@ function mergeIntoFusedPool(incomingFlights, sourceName) {
       typeCode: base.typeCode || extra.typeCode,
       make: base.make || extra.make,
       model: base.model || extra.model,
+      yearBuilt: base.yearBuilt || extra.yearBuilt || null,
       category: base.isMilitary || extra.isMilitary ? 'Military' : base.category || extra.category,
       isMilitary: Boolean(base.isMilitary || extra.isMilitary),
       airlineName:
@@ -662,7 +744,7 @@ function pruneFusedPool(now) {
   }
 }
 
-// Lane 1: OpenSky Network full global baseline
+// Lane 1: OpenSky Network full global baseline (works great from residential home IPs; backs off cleanly if unreachable)
 export async function runOpenSkyLane() {
   const now = Date.now();
   if (!canCallProvider('opensky', now)) return 0;
@@ -681,25 +763,32 @@ export async function runOpenSkyLane() {
 }
 
 // Lane 2: Global single-call unfiltered sweeps (/v2/mil, /v2/pia, /v2/ladd)
-// Staggered gently with per-endpoint backoff so /pia or /ladd 429s NEVER block commercial point queries!
+// Strictly respects adsb.fi 1 req/sec pacing and adsb.lol 500 req/day anonymous quota.
 export async function runGlobalSpecialLane() {
   const groups = [
-    { key: 'airplanes.live:mil', name: 'airplanes.live', url: 'https://api.airplanes.live/v2/mil' },
-    { key: 'adsb.lol:mil', name: 'adsb.lol', url: 'https://api.adsb.lol/v2/mil' },
-    { key: 'adsb.fi:mil', name: 'adsb.fi', url: 'https://opendata.adsb.fi/api/v2/mil' },
-    { key: 'adsb.one:mil', name: 'adsb.one', url: 'https://api.adsb.one/v2/mil' },
-    { key: 'airplanes.live:pia', name: 'airplanes.live', url: 'https://api.airplanes.live/v2/pia' },
-    { key: 'adsb.lol:pia', name: 'adsb.lol', url: 'https://api.adsb.lol/v2/pia' },
-    { key: 'airplanes.live:ladd', name: 'airplanes.live', url: 'https://api.airplanes.live/v2/ladd' },
-    { key: 'adsb.lol:ladd', name: 'adsb.lol', url: 'https://api.adsb.lol/v2/ladd' },
+    { key: 'adsb.fi:mil', name: 'adsb.fi', url: 'https://opendata.adsb.fi/api/v2/mil', paced: true },
+    { key: 'adsb.lol:mil', name: 'adsb.lol', url: 'https://api.adsb.lol/v2/mil', paced: false },
+    { key: 'adsb.lol:ladd', name: 'adsb.lol', url: 'https://api.adsb.lol/v2/ladd', paced: false },
+    { key: 'adsb.lol:pia', name: 'adsb.lol', url: 'https://api.adsb.lol/v2/pia', paced: false },
   ];
+  if (AIRPLANES_LIVE_API_KEY) {
+    const hdr = { 'api-auth': AIRPLANES_LIVE_API_KEY };
+    groups.push(
+      { key: 'airplanes.live:mil', name: 'airplanes.live', url: 'https://api.airplanes.live/v2/mil', headers: hdr },
+      { key: 'airplanes.live:ladd', name: 'airplanes.live', url: 'https://api.airplanes.live/v2/ladd', headers: hdr },
+      { key: 'airplanes.live:pia', name: 'airplanes.live', url: 'https://api.airplanes.live/v2/pia', headers: hdr },
+    );
+  }
+
   const now = Date.now();
   let total = 0;
   for (const src of groups) {
     if (!canCallProvider(src.key, now)) continue;
     try {
-      const data = await fetchJson(src.url, { timeout: 6500 });
-      const ac = Array.isArray(data?.ac) ? data.ac : [];
+      const data = src.paced
+        ? await fetchAdsbFiPaced(src.url, 8000)
+        : await fetchJson(src.url, { timeout: 7500, headers: src.headers });
+      const ac = extractAircraftArray(data);
       if (ac.length > 0) {
         const normalized = ac.map((item) => normalizeAdsbOneAircraft(item, src.name, Date.now())).filter(Boolean);
         total += mergeIntoFusedPool(normalized, src.name);
@@ -709,18 +798,19 @@ export async function runGlobalSpecialLane() {
     } catch (err) {
       const msg = err.message || 'error';
       if (/429/.test(msg)) {
-        // Back off ONLY this specific special endpoint (e.g. adsb.lol:ladd), never the whole provider!
         providerBackoff.set(src.key, Date.now() + 240_000);
+      } else {
+        providerBackoff.set(src.key, Date.now() + 60_000);
       }
     }
-    // Gentle 150ms spacing between calls so we respect 1 req/sec community burst limits
-    await new Promise((r) => setTimeout(r, 150));
+    if (!src.paced) await new Promise((r) => setTimeout(r, 200));
   }
   return total;
 }
 
-// Lane 3: Continuous rotating regional sweep across 37 high-density global hubs (commercial + private + cargo)
-export async function runRegionalHubLane(hubsPerTick = 2) {
+// Lane 3: Continuous rotating commercial/cargo/private hub sweep across 50 major global hubs
+// Primary workhorse: adsb.fi v3 (1 req/sec limit). adsb.lol only joins on budget to stay within 500/day free quota.
+export async function runRegionalHubLane(hubsPerTick = 1, { forceAdsbLol = false } = {}) {
   const batch = [];
   for (let i = 0; i < hubsPerTick; i++) {
     batch.push(FUSION_HUBS[(communityHubCursor + i) % FUSION_HUBS.length]);
@@ -729,9 +819,11 @@ export async function runRegionalHubLane(hubsPerTick = 2) {
 
   let total = 0;
   for (const [lat, lon] of batch) {
-    const res = await fetchCommunityPoint(lat, lon, 250);
+    const now = Date.now();
+    const allowAdsbLol = forceAdsbLol || now - lastAdsbLolBgTs >= ADSB_LOL_BG_MIN_GAP_MS;
+    if (allowAdsbLol) lastAdsbLolBgTs = now;
+    const res = await fetchCommunityPoint(lat, lon, 250, { allowAdsbLol });
     if (res?.flights?.length) total += res.flights.length;
-    if (batch.length > 1) await new Promise((r) => setTimeout(r, 120));
   }
   return total;
 }
@@ -743,7 +835,11 @@ export function getCurrentFusedSnapshot() {
   if (fusedPool.size > 0) {
     const allLive = Array.from(fusedPool.values());
     const sourceCounts = {};
+    let commercialCount = 0;
+    let militaryCount = 0;
     for (const f of allLive) {
+      if (f.isMilitary) militaryCount++;
+      else commercialCount++;
       for (const s of f.sources || [f.source]) {
         sourceCounts[s] = (sourceCounts[s] || 0) + 1;
       }
@@ -753,12 +849,14 @@ export function getCurrentFusedSnapshot() {
       .slice(0, MAX_PLOTTED_AIRCRAFT);
 
     const srcKeys = Object.keys(sourceCounts);
-    const primarySource = srcKeys.length > 1 ? 'fused' : srcKeys[0] || 'opensky';
+    const primarySource = srcKeys.length > 1 ? 'fused' : srcKeys[0] || 'adsb.fi';
     const providerHealth = Object.fromEntries(providerStats.entries());
     globalCache = {
       ts: now,
       flights: prioritized,
       totalLive: allLive.length,
+      commercialCount,
+      militaryCount,
       source: primarySource,
       sourceCounts,
       providerHealth,
@@ -773,10 +871,12 @@ export function getCurrentFusedSnapshot() {
     ts: now,
     flights: sim,
     totalLive: sim.length,
+    commercialCount: sim.filter((f) => !f.isMilitary).length,
+    militaryCount: sim.filter((f) => f.isMilitary).length,
     source: 'simulated',
     sourceCounts: { simulated: sim.length },
     providerHealth: Object.fromEntries(providerStats.entries()),
-    error: `Waiting for free live ADS-B networks (OpenSky, airplanes.live, adsb.lol, adsb.fi, adsb.one). Showing ${sim.length} simulated flights meanwhile.`,
+    error: `Waiting for free live ADS-B networks (adsb.fi v3, adsb.lol, OpenSky). Showing ${sim.length} simulated flights meanwhile.`,
   };
   return globalCache;
 }
@@ -938,8 +1038,17 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
     photoUrl = adsbAircraft.url_photo;
   }
 
-  // Year built / age (if registry doesn't include year built, provide clearly labeled estimate)
-  const ageInfo = buildEstimatedYearAndAge(cleanHex, typeCode, airline);
+  // Year built / age (prefer live year from adsb.fi v3, otherwise clearly labeled estimate)
+  const estAgeInfo = buildEstimatedYearAndAge(cleanHex, typeCode, airline);
+  const currentYear = new Date().getFullYear();
+  const hasLiveYear = Number.isFinite(flight.yearBuilt) && flight.yearBuilt > 1950 && flight.yearBuilt <= currentYear;
+  const ageInfo = hasLiveYear
+    ? {
+        builtYear: flight.yearBuilt,
+        ageYears: Math.max(0, currentYear - flight.yearBuilt),
+        ageSource: 'adsb.fi live aircraft database',
+      }
+    : estAgeInfo;
 
   // Origin / Destination route resolution
   const origin = adsbRoute?.origin

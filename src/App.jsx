@@ -134,7 +134,7 @@ export default function App() {
     setFlights((prev) => {
       const map = new Map(prev.map((f) => [f.icao24, f]));
       for (const f of incoming) map.set(f.icao24, f);
-      return Array.from(map.values()).slice(0, 2600);
+      return Array.from(map.values()).slice(0, 15000);
     });
   }, []);
 
