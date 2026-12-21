@@ -283,7 +283,7 @@ async function startCollectorJobs() {
 }
 
 server.listen(PORT, () => {
-  console.log(`SkyPulse server listening on http://localhost:${PORT}`);
+  console.log(`World Radar server listening on http://localhost:${PORT}`);
   console.log('Starting continuous multi-lane ADS-B collector (OpenSky + airplanes.live + adsb.lol + adsb.fi + adsb.one)...');
   startCollectorJobs();
 });

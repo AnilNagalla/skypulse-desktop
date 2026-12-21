@@ -521,7 +521,7 @@ export default function App() {
         <div className="brand-group">
           <div className="brand-logo"><Radar size={18} /></div>
           <div>
-            <div className="brand-title">SkyPulse</div>
+            <div className="brand-title">World Radar</div>
             <div className="brand-sub">Air · Sea · Rail</div>
           </div>
           <span className={`source-pill mono ${sourceClass}`} title={sourceNote || 'Live telemetry'}>

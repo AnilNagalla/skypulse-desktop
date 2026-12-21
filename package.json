@@ -1,7 +1,7 @@
 {
   "name": "skypulse-desktop",
   "version": "1.0.0",
-  "description": "SkyPulse — Real-time Global Flight Radar & Aircraft Intelligence Desktop App",
+  "description": "World Radar — Live Global Air, Sea, Navy, Rail & Cities Desktop App",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
@@ -38,7 +38,7 @@
   },
   "build": {
     "appId": "com.skypulse.desktop",
-    "productName": "SkyPulse",
+    "productName": "World Radar",
     "files": [
       "dist/**/*",
       "electron/**/*",

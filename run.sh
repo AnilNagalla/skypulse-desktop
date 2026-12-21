@@ -3,14 +3,14 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 if [ ! -d "node_modules" ]; then
-  echo "Installing SkyPulse dependencies..."
+  echo "Installing World Radar dependencies..."
   npm install
 fi
 
 if [ ! -d "dist" ]; then
-  echo "Building SkyPulse UI..."
+  echo "Building World Radar UI..."
   npm run build
 fi
 
-echo "Launching SkyPulse Desktop..."
+echo "Launching World Radar..."
 npm start

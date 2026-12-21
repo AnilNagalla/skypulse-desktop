@@ -1,4 +1,4 @@
-# SkyPulse Desktop — Live Global Flight Radar & Aircraft Intelligence
+# World Radar — Live Global Air, Sea, Navy, Rail & Cities Desktop App
 
 A powerful **local desktop app** built with **Electron + React + Node.js (WebSocket)** — designed in the same sleek obsidian radar aesthetic as `globepulse-desktop` — to track flights in real time across the globe on both an **interactive 3D rotating globe** and a **zoomable 2D world map** (Dark / Atlas / Satellite).
 

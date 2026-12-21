@@ -14,7 +14,7 @@ async function startEmbeddedServer() {
     const serverEntry = pathToFileURL(path.join(__dirname, '..', 'server', 'index.js')).href;
     await import(serverEntry);
   } catch (err) {
-    console.error('Failed to start embedded SkyPulse server:', err);
+    console.error('Failed to start embedded World Radar server:', err);
   }
 }
 
@@ -24,7 +24,7 @@ function createWindow() {
     height: 940,
     minWidth: 1024,
     minHeight: 680,
-    title: 'SkyPulse — Live Global Flight Radar',
+    title: 'World Radar — Live Air, Sea, Rail & Cities',
     backgroundColor: '#050a14',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: 14 },
@@ -55,11 +55,11 @@ function createWindow() {
 function createTray() {
   const icon = nativeImage.createEmpty();
   tray = new Tray(icon);
-  tray.setTitle('SP LIVE');
-  tray.setToolTip('SkyPulse — Live Global Flight Radar');
+  tray.setTitle('WR LIVE');
+  tray.setToolTip('World Radar — Live Air, Sea, Rail & Cities');
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: 'Show SkyPulse Radar',
+      label: 'Show World Radar',
       click: () => {
         if (mainWindow) {
           mainWindow.show();
@@ -77,7 +77,7 @@ function createTray() {
     },
     { type: 'separator' },
     {
-      label: 'Quit SkyPulse',
+      label: 'Quit World Radar',
       click: () => {
         app.isQuitting = true;
         app.quit();
