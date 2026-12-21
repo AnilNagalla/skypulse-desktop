@@ -147,7 +147,10 @@ export default function FlightInspector({
           <div className="route-row">
             <div className="airport-col">
               <div className="airport-code mono">{origin?.iata || 'DEP'}</div>
-              <div className="airport-city">{origin?.city || 'Origin pending'}</div>
+              <div className="airport-city" title={origin?.city || ''}>{origin?.city || 'Origin pending'}</div>
+              {origin?.name && origin.name !== origin.city && (
+                <div className="airport-name" title={origin.name}>{origin.name}</div>
+              )}
             </div>
             <div className="route-center">
               <div className="route-track">
@@ -166,7 +169,10 @@ export default function FlightInspector({
             </div>
             <div className="airport-col right">
               <div className="airport-code mono">{dest?.iata || 'ARR'}</div>
-              <div className="airport-city">{dest?.city || 'Destination pending'}</div>
+              <div className="airport-city" title={dest?.city || ''}>{dest?.city || 'Destination pending'}</div>
+              {dest?.name && dest.name !== dest.city && (
+                <div className="airport-name" title={dest.name}>{dest.name}</div>
+              )}
             </div>
           </div>
         </div>

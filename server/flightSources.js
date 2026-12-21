@@ -1055,6 +1055,7 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
     ? {
         iata: adsbRoute.origin.iata_code || adsbRoute.origin.icao_code,
         icao: adsbRoute.origin.icao_code,
+        name: adsbRoute.origin.name || null,
         city: adsbRoute.origin.municipality || adsbRoute.origin.name,
         country: adsbRoute.origin.country_name,
         flag: countryFlag(adsbRoute.origin.country_name),
@@ -1068,6 +1069,7 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
     ? {
         iata: adsbRoute.destination.iata_code || adsbRoute.destination.icao_code,
         icao: adsbRoute.destination.icao_code,
+        name: adsbRoute.destination.name || null,
         city: adsbRoute.destination.municipality || adsbRoute.destination.name,
         country: adsbRoute.destination.country_name,
         flag: countryFlag(adsbRoute.destination.country_name),
