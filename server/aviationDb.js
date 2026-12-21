@@ -500,25 +500,29 @@ export function buildDelayProfile({ icao24, callsign, airline, origin, dest, onG
   const moderateDelayPct = Math.round(delayedPct * 0.30);
   const severeDelayPct = Math.max(0, delayedPct - minorDelayPct - moderateDelayPct);
 
-  // Current flight live/estimated status
+  // Current flight live/estimated status anchored to airline baseOnTime + hash so map & inspector always agree
   const roll = (h >> 3) % 100;
   let liveStatus = 'On Time';
   let delayMinutes = 0;
   let tone = 'emerald';
 
-  if (roll < Math.round(onTimePct * 0.25)) {
+  const statusThreshold = Math.max(48, Math.min(95, Math.round(baseOnTime + ((h % 9) - 4))));
+  const statusMinorPct = Math.round((100 - statusThreshold) * 0.52);
+  const statusModPct = Math.round((100 - statusThreshold) * 0.30);
+
+  if (roll < Math.round(statusThreshold * 0.25)) {
     liveStatus = 'Early';
     delayMinutes = -(5 + (h % 14));
     tone = 'teal';
-  } else if (roll < onTimePct) {
+  } else if (roll < statusThreshold) {
     liveStatus = 'On Time';
     delayMinutes = 0;
     tone = 'emerald';
-  } else if (roll < onTimePct + minorDelayPct) {
+  } else if (roll < statusThreshold + statusMinorPct) {
     delayMinutes = 12 + (h % 18);
     liveStatus = `Minor Delay (+${delayMinutes}m)`;
     tone = 'amber';
-  } else if (roll < onTimePct + minorDelayPct + moderateDelayPct) {
+  } else if (roll < statusThreshold + statusMinorPct + statusModPct) {
     delayMinutes = 31 + (h % 29);
     liveStatus = `Delayed (+${delayMinutes}m)`;
     tone = 'orange';

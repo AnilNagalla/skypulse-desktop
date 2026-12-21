@@ -577,15 +577,98 @@ export default function App() {
         </div>
       </header>
 
-      {/* Dynamic Summary Bar + Contextual Sub-Section Line */}
+      {/* Dynamic Summary Bar + Top-Right Color Legend + Contextual Sub-Section Line */}
       <section className="summary-strip glass">
-        <div className="summary-kpis">
-          {summaryItems.map((it) => (
-            <div className="summary-kpi" key={it.label}>
-              <span className="summary-label">{it.label}</span>
-              <span className={`summary-val mono ${it.cls}`}>{it.value}</span>
-            </div>
-          ))}
+        <div className="summary-top-row">
+          <div className="summary-kpis">
+            {summaryItems.map((it) => (
+              <div className="summary-kpi" key={it.label}>
+                <span className="summary-label">{it.label}</span>
+                <span className={`summary-val mono ${it.cls}`}>{it.value}</span>
+              </div>
+            ))}
+          </div>
+          <div className="map-legend" aria-label="Map color legend">
+            <span className="legend-title">
+              {activeTab === 'vessels'
+                ? 'Fleet:'
+                : activeTab === 'rail'
+                  ? 'Rail:'
+                  : 'Map Alt:'}
+            </span>
+            {activeTab !== 'vessels' && activeTab !== 'rail' && (
+              <>
+                <span className="legend-item" title="On ground or below 500 ft">
+                  <span className="legend-dot" style={{ background: '#94a3b8' }} />
+                  <span>Ground</span>
+                </span>
+                <span className="legend-item" title="Climb / approach (500–10,000 ft)">
+                  <span className="legend-dot" style={{ background: '#34d399' }} />
+                  <span>&lt;10k</span>
+                </span>
+                <span className="legend-item" title="Mid altitude (10,000–24,000 ft)">
+                  <span className="legend-dot" style={{ background: '#2dd4bf' }} />
+                  <span>10–24k</span>
+                </span>
+                <span className="legend-item" title="High cruise (24,000–35,000 ft)">
+                  <span className="legend-dot" style={{ background: '#38bdf8' }} />
+                  <span>24–35k</span>
+                </span>
+                <span
+                  className="legend-item"
+                  title="Yellow plane on map = FL350+ cruise altitude (35,000+ ft), NOT delayed. Check Delayed KPI or Flight Inspector for schedule delay."
+                >
+                  <span className="legend-dot" style={{ background: '#fbbf24' }} />
+                  <span>FL350+</span>
+                </span>
+                <span className="legend-item" title="Government or military aircraft">
+                  <span className="legend-dot" style={{ background: '#c084fc' }} />
+                  <span>Mil</span>
+                </span>
+              </>
+            )}
+            {activeTab === 'vessels' && (
+              <>
+                <span className="legend-item" title="Commercial cargo, tanker & passenger vessels">
+                  <span className="legend-dot" style={{ background: '#2dd4bf' }} />
+                  <span>Commercial</span>
+                </span>
+                <span className="legend-item" title="Naval fleet ships">
+                  <span className="legend-dot" style={{ background: '#c084fc' }} />
+                  <span>Naval Fleet</span>
+                </span>
+              </>
+            )}
+            {activeTab === 'rail' && (
+              <>
+                <span className="legend-item" title="Metro / Underground / rapid transit">
+                  <span className="legend-dot" style={{ background: '#38bdf8' }} />
+                  <span>Metro</span>
+                </span>
+                <span className="legend-item" title="Government-owned rail operator">
+                  <span className="legend-dot" style={{ background: '#34d399' }} />
+                  <span>Gov</span>
+                </span>
+                <span className="legend-item" title="Private rail operator">
+                  <span className="legend-dot" style={{ background: '#fbbf24' }} />
+                  <span>Private</span>
+                </span>
+              </>
+            )}
+            {activeTab === 'all' && (
+              <>
+                <span className="legend-sep">|</span>
+                <span className="legend-item" title="Commercial shipping lanes & vessels">
+                  <span className="legend-dot" style={{ background: '#2dd4bf' }} />
+                  <span>Ships</span>
+                </span>
+                <span className="legend-item" title="Global rail corridors & trains">
+                  <span className="legend-dot" style={{ background: '#f59e0b' }} />
+                  <span>Rail</span>
+                </span>
+              </>
+            )}
+          </div>
         </div>
         <div className="summary-subline mono">{summarySubline}</div>
       </section>

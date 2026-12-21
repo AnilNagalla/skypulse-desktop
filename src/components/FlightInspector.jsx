@@ -153,7 +153,7 @@ export default function FlightInspector({
               </div>
               <div className="time-pair">
                 <span>Actual / Start</span>
-                <span className={`mono bold ${delay.delayMinutes > 10 ? 'warn' : 'pos'}`}>
+                <span className={`mono bold ${delay.delayMinutes > 30 ? 'neg' : delay.delayMinutes > 0 ? 'warn' : 'pos'}`}>
                   {formatClockLocal(route.actualDepIso)}
                 </span>
               </div>
@@ -166,8 +166,9 @@ export default function FlightInspector({
               </div>
               <div className="time-pair">
                 <span>Est. Landing</span>
-                <span className={`mono bold ${delay.delayMinutes > 10 ? 'warn' : 'pos'}`}>
+                <span className={`mono bold ${delay.delayMinutes > 30 ? 'neg' : delay.delayMinutes > 0 ? 'warn' : 'pos'}`}>
                   {formatClockLocal(route.estimatedArrIso)}
+                  {delay.delayMinutes > 0 ? ` (+${delay.delayMinutes}m)` : delay.delayMinutes < 0 ? ` (${delay.delayMinutes}m)` : ''}
                 </span>
               </div>
             </div>
