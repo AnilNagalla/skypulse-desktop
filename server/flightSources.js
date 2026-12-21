@@ -93,26 +93,87 @@ const LONG_HAUL_TYPES = ['B77W', 'B789', 'B788', 'A359', 'A35K', 'A388', 'B772',
 const SHORT_HAUL_TYPES = ['B738', 'B38M', 'A320', 'A20N', 'A321', 'A21N', 'BCS3', 'E175', 'E190', 'CRJ9'];
 const CARGO_TYPES = ['B77L', 'B744', 'B748', 'B763'];
 
-function createSimulatedRoutes(count = 420) {
+const REG_PREFIX_BY_COUNTRY = {
+  'United States': 'N',
+  'United Kingdom': 'G-',
+  'Germany': 'D-',
+  'France': 'F-',
+  'Japan': 'JA',
+  'India': 'VT-',
+  'Pakistan': 'AP-',
+  'Bangladesh': 'S2-',
+  'Sri Lanka': '4R-',
+  'Nepal': '9N-',
+  'Australia': 'VH-',
+  'Canada': 'C-',
+  'Singapore': '9V-',
+  'United Arab Emirates': 'A6-',
+  'Qatar': 'A7-',
+  'Oman': 'A4O-',
+  'Kuwait': '9K-',
+  'Bahrain': 'A9C-',
+  'Jordan': 'JY-',
+  'Lebanon': 'OD-',
+  'Iran': 'EP-',
+  'Iraq': 'YI-',
+  'Kazakhstan': 'UP-',
+  'Uzbekistan': 'UK-',
+  'Norway': 'LN-',
+  'Denmark': 'OY-',
+  'Belgium': 'OO-',
+  'Czechia': 'OK-',
+  'Romania': 'YR-',
+  'Bulgaria': 'LZ-',
+  'Serbia': 'YU-',
+  'Croatia': '9A-',
+  'Algeria': '7T-',
+  'Tunisia': 'TS-',
+  'Kenya': '5Y-',
+  'Nigeria': '5N-',
+  'China': 'B-',
+  'Ecuador': 'HC-',
+  'Bolivia': 'CP-',
+  'Costa Rica': 'TI-',
+  'Paraguay': 'ZP-',
+  'Uruguay': 'CX-',
+};
+
+function createSimulatedRoutes(count = 540) {
   const routes = [];
   const baseTs = Date.now();
-  for (let i = 0; i < count; i++) {
+  const total = Math.max(count, AIRLINE_KEYS.length * 2);
+
+  for (let i = 0; i < total; i++) {
     const h = stableHash(`skypulse-sim-${i}`);
-    const origin = HUB_AIRPORTS[h % HUB_AIRPORTS.length];
-    let dest = HUB_AIRPORTS[((h >> 5) + 7 + (i % 19)) % HUB_AIRPORTS.length];
-    if (dest.iata === origin.iata) dest = HUB_AIRPORTS[(h + 13) % HUB_AIRPORTS.length];
+
+    // First pass guarantees every single airline (and therefore every country) has active flights
+    let airlineIcao;
+    let origin;
+    let dest;
+
+    if (i < AIRLINE_KEYS.length) {
+      airlineIcao = AIRLINE_KEYS[i];
+      const homeCountry = AIRLINES[airlineIcao].country;
+      const homeHubs = HUB_AIRPORTS.filter((a) => a.country === homeCountry);
+      origin = homeHubs.length > 0 ? homeHubs[h % homeHubs.length] : HUB_AIRPORTS[h % HUB_AIRPORTS.length];
+      dest = HUB_AIRPORTS[((h >> 5) + 7 + (i % 19)) % HUB_AIRPORTS.length];
+      if (dest.iata === origin.iata) dest = HUB_AIRPORTS[(h + 13) % HUB_AIRPORTS.length];
+    } else {
+      origin = HUB_AIRPORTS[h % HUB_AIRPORTS.length];
+      dest = HUB_AIRPORTS[((h >> 5) + 7 + (i % 19)) % HUB_AIRPORTS.length];
+      if (dest.iata === origin.iata) dest = HUB_AIRPORTS[(h + 13) % HUB_AIRPORTS.length];
+
+      airlineIcao = AIRLINE_KEYS[(h >> 3) % AIRLINE_KEYS.length];
+      const matchingAirlines = AIRLINE_KEYS.filter(
+        (k) => AIRLINES[k].country === origin.country || AIRLINES[k].country === dest.country,
+      );
+      if (matchingAirlines.length > 0 && i % 4 !== 0) {
+        airlineIcao = matchingAirlines[(h >> 7) % matchingAirlines.length];
+      }
+    }
 
     const distKm = greatCircleDistanceKm(origin, dest);
     const isLongHaul = distKm > 3800;
-
-    // Pick an airline biased toward matching origin or destination region
-    let airlineIcao = AIRLINE_KEYS[(h >> 3) % AIRLINE_KEYS.length];
-    const matchingAirlines = AIRLINE_KEYS.filter(
-      (k) => AIRLINES[k].country === origin.country || AIRLINES[k].country === dest.country,
-    );
-    if (matchingAirlines.length > 0 && i % 4 !== 0) {
-      airlineIcao = matchingAirlines[(h >> 7) % matchingAirlines.length];
-    }
     const airline = AIRLINES[airlineIcao];
     const isCargo = airline.alliance === 'Cargo';
 
@@ -123,20 +184,7 @@ function createSimulatedRoutes(count = 420) {
     const flightNum = 1 + ((h >> 4) % 8999);
     const callsign = `${airlineIcao}${flightNum}`;
     const icao24 = (0xa00000 + ((i * 7919) % 0x4fffff)).toString(16).padStart(6, '0');
-    const regPrefix =
-      airline.country === 'United States' ? 'N' :
-      airline.country === 'United Kingdom' ? 'G-' :
-      airline.country === 'Germany' ? 'D-' :
-      airline.country === 'France' ? 'F-' :
-      airline.country === 'Japan' ? 'JA' :
-      airline.country === 'India' ? 'VT-' :
-      airline.country === 'Australia' ? 'VH-' :
-      airline.country === 'Canada' ? 'C-' :
-      airline.country === 'Singapore' ? '9V-' :
-      airline.country === 'United Arab Emirates' ? 'A6-' :
-      airline.country === 'Qatar' ? 'A7-' :
-      airline.country === 'China' ? 'B-' :
-      'SX-';
+    const regPrefix = REG_PREFIX_BY_COUNTRY[airline.country] || 'SX-';
     const regSuffix = `${((h >> 2) % 899) + 100}${String.fromCharCode(65 + (h % 26))}${String.fromCharCode(65 + ((h >> 3) % 26))}`;
     const registration = `${regPrefix}${regSuffix}`;
 
@@ -169,7 +217,7 @@ function createSimulatedRoutes(count = 420) {
   return routes;
 }
 
-const SIM_ROUTES = createSimulatedRoutes(460);
+const SIM_ROUTES = createSimulatedRoutes(540);
 
 export function getSimulatedFlights(bounds = null) {
   const now = Date.now();
@@ -498,8 +546,14 @@ export async function getGlobalFlights({ force = false } = {}) {
       const hubs = [
         [40.6, -73.8],   // New York / US East
         [33.9, -118.4],  // Los Angeles / US West
-        [51.5, -0.4],    // London / Europe
+        [19.4, -99.1],   // Mexico City / Central America
+        [51.5, -0.4],    // London / Western Europe
+        [50.0, 8.6],     // Frankfurt / Central Europe
         [25.2, 55.3],    // Dubai / Middle East
+        [24.9, 67.2],    // Karachi / Pakistan
+        [28.6, 77.1],    // Delhi / India
+        [30.1, 31.4],    // Cairo / North Africa
+        [-26.1, 28.2],   // Johannesburg / Southern Africa
         [35.6, 139.7],   // Tokyo / East Asia
         [1.3, 103.9],    // Singapore / SE Asia
         [-33.9, 151.2],  // Sydney / Oceania

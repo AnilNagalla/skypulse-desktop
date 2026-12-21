@@ -81,13 +81,54 @@ export const AIRLINES = {
   VOZ: { name: 'Virgin Australia', iata: 'VA', country: 'Australia', flag: '🇦🇺', alliance: 'Independent', onTimePct: 74, avgDelayMin: 19, avgFleetAge: 11.1, leaseSharePct: 72, color: '#fb7185' },
   ANZ: { name: 'Air New Zealand', iata: 'NZ', country: 'New Zealand', flag: '🇳🇿', alliance: 'Star Alliance', onTimePct: 82, avgDelayMin: 12, avgFleetAge: 8.7, leaseSharePct: 34, color: '#14b8a6' },
 
-  // Latin America
+  // South Asia (expanded)
+  PIA: { name: 'Pakistan International Airlines', iata: 'PK', country: 'Pakistan', flag: '🇵🇰', alliance: 'Independent', onTimePct: 68, avgDelayMin: 26, avgFleetAge: 14.5, leaseSharePct: 34, color: '#10b981' },
+  ABQ: { name: 'Airblue', iata: 'PA', country: 'Pakistan', flag: '🇵🇰', alliance: 'Independent', onTimePct: 75, avgDelayMin: 18, avgFleetAge: 9.2, leaseSharePct: 78, color: '#38bdf8' },
+  SEP: { name: 'SereneAir', iata: 'ER', country: 'Pakistan', flag: '🇵🇰', alliance: 'Independent', onTimePct: 73, avgDelayMin: 20, avgFleetAge: 8.6, leaseSharePct: 82, color: '#f59e0b' },
+  FJL: { name: 'Fly Jinnah', iata: '9P', country: 'Pakistan', flag: '🇵🇰', alliance: 'Independent', onTimePct: 79, avgDelayMin: 15, avgFleetAge: 6.1, leaseSharePct: 90, color: '#f43f5e' },
+  BBC: { name: 'Biman Bangladesh', iata: 'BG', country: 'Bangladesh', flag: '🇧🇩', alliance: 'Independent', onTimePct: 70, avgDelayMin: 24, avgFleetAge: 9.4, leaseSharePct: 28, color: '#10b981' },
+  ALK: { name: 'SriLankan Airlines', iata: 'UL', country: 'Sri Lanka', flag: '🇱🇰', alliance: 'oneworld', onTimePct: 74, avgDelayMin: 19, avgFleetAge: 10.6, leaseSharePct: 76, color: '#60a5fa' },
+  RNA: { name: 'Nepal Airlines', iata: 'RA', country: 'Nepal', flag: '🇳🇵', alliance: 'Independent', onTimePct: 66, avgDelayMin: 28, avgFleetAge: 11.2, leaseSharePct: 20, color: '#f43f5e' },
+
+  // Middle East & Central Asia (expanded)
+  OMA: { name: 'Oman Air', iata: 'WY', country: 'Oman', flag: '🇴🇲', alliance: 'oneworld', onTimePct: 85, avgDelayMin: 10, avgFleetAge: 8.2, leaseSharePct: 58, color: '#fbbf24' },
+  KAC: { name: 'Kuwait Airways', iata: 'KU', country: 'Kuwait', flag: '🇰🇼', alliance: 'Independent', onTimePct: 77, avgDelayMin: 16, avgFleetAge: 7.4, leaseSharePct: 35, color: '#38bdf8' },
+  GFA: { name: 'Gulf Air', iata: 'GF', country: 'Bahrain', flag: '🇧🇭', alliance: 'Independent', onTimePct: 80, avgDelayMin: 14, avgFleetAge: 7.9, leaseSharePct: 54, color: '#f59e0b' },
+  RJA: { name: 'Royal Jordanian', iata: 'RJ', country: 'Jordan', flag: '🇯🇴', alliance: 'oneworld', onTimePct: 78, avgDelayMin: 15, avgFleetAge: 10.4, leaseSharePct: 72, color: '#f43f5e' },
+  MEA: { name: 'Middle East Airlines', iata: 'ME', country: 'Lebanon', flag: '🇱🇧', alliance: 'SkyTeam', onTimePct: 79, avgDelayMin: 14, avgFleetAge: 7.8, leaseSharePct: 44, color: '#10b981' },
+  IRA: { name: 'Iran Air', iata: 'IR', country: 'Iran', flag: '🇮🇷', alliance: 'Independent', onTimePct: 64, avgDelayMin: 30, avgFleetAge: 18.5, leaseSharePct: 12, color: '#60a5fa' },
+  IAW: { name: 'Iraqi Airways', iata: 'IA', country: 'Iraq', flag: '🇮🇶', alliance: 'Independent', onTimePct: 65, avgDelayMin: 29, avgFleetAge: 11.1, leaseSharePct: 15, color: '#34d399' },
+  KZR: { name: 'Air Astana', iata: 'KC', country: 'Kazakhstan', flag: '🇰🇿', alliance: 'Independent', onTimePct: 81, avgDelayMin: 13, avgFleetAge: 6.5, leaseSharePct: 68, color: '#38bdf8' },
+  UZB: { name: 'Uzbekistan Airways', iata: 'HY', country: 'Uzbekistan', flag: '🇺🇿', alliance: 'Independent', onTimePct: 80, avgDelayMin: 14, avgFleetAge: 8.9, leaseSharePct: 32, color: '#2dd4bf' },
+
+  // Europe (expanded)
+  NAX: { name: 'Norwegian Air', iata: 'DY', country: 'Norway', flag: '🇳🇴', alliance: 'Independent', onTimePct: 79, avgDelayMin: 15, avgFleetAge: 8.4, leaseSharePct: 81, color: '#f43f5e' },
+  DTR: { name: 'DAT / Denmark', iata: 'DX', country: 'Denmark', flag: '🇩🇰', alliance: 'Independent', onTimePct: 80, avgDelayMin: 14, avgFleetAge: 12.2, leaseSharePct: 42, color: '#fb7185' },
+  BEL: { name: 'Brussels Airlines', iata: 'SN', country: 'Belgium', flag: '🇧🇪', alliance: 'Star Alliance', onTimePct: 77, avgDelayMin: 16, avgFleetAge: 13.5, leaseSharePct: 48, color: '#60a5fa' },
+  CSA: { name: 'Smartwings / Czech', iata: 'QS', country: 'Czechia', flag: '🇨🇿', alliance: 'Independent', onTimePct: 76, avgDelayMin: 17, avgFleetAge: 10.7, leaseSharePct: 74, color: '#fb923c' },
+  ROT: { name: 'TAROM', iata: 'RO', country: 'Romania', flag: '🇷🇴', alliance: 'SkyTeam', onTimePct: 75, avgDelayMin: 18, avgFleetAge: 14.2, leaseSharePct: 38, color: '#38bdf8' },
+  LZB: { name: 'Bulgaria Air', iata: 'FB', country: 'Bulgaria', flag: '🇧🇬', alliance: 'Independent', onTimePct: 76, avgDelayMin: 17, avgFleetAge: 12.1, leaseSharePct: 60, color: '#10b981' },
+  ASL: { name: 'Air Serbia', iata: 'JU', country: 'Serbia', flag: '🇷🇸', alliance: 'Independent', onTimePct: 77, avgDelayMin: 16, avgFleetAge: 11.4, leaseSharePct: 84, color: '#60a5fa' },
+  CTN: { name: 'Croatia Airlines', iata: 'OU', country: 'Croatia', flag: '🇭🇷', alliance: 'Star Alliance', onTimePct: 78, avgDelayMin: 15, avgFleetAge: 14.8, leaseSharePct: 55, color: '#38bdf8' },
+
+  // Africa (expanded)
+  KQA: { name: 'Kenya Airways', iata: 'KQ', country: 'Kenya', flag: '🇰🇪', alliance: 'SkyTeam', onTimePct: 74, avgDelayMin: 19, avgFleetAge: 10.3, leaseSharePct: 62, color: '#f43f5e' },
+  APK: { name: 'Air Peace', iata: 'P4', country: 'Nigeria', flag: '🇳🇬', alliance: 'Independent', onTimePct: 68, avgDelayMin: 26, avgFleetAge: 14.7, leaseSharePct: 45, color: '#38bdf8' },
+  DAH: { name: 'Air Algérie', iata: 'AH', country: 'Algeria', flag: '🇩🇿', alliance: 'Independent', onTimePct: 72, avgDelayMin: 21, avgFleetAge: 13.9, leaseSharePct: 18, color: '#f43f5e' },
+  TAR: { name: 'Tunisair', iata: 'TU', country: 'Tunisia', flag: '🇹🇳', alliance: 'Independent', onTimePct: 69, avgDelayMin: 25, avgFleetAge: 15.1, leaseSharePct: 30, color: '#fb7185' },
+
+  // Latin America & Caribbean (expanded)
   LAN: { name: 'LATAM Airlines', iata: 'LA', country: 'Chile', flag: '🇨🇱', alliance: 'Independent', onTimePct: 82, avgDelayMin: 12, avgFleetAge: 10.6, leaseSharePct: 56, color: '#818cf8' },
   AZU: { name: 'Azul Brazilian', iata: 'AD', country: 'Brazil', flag: '🇧🇷', alliance: 'Independent', onTimePct: 84, avgDelayMin: 10, avgFleetAge: 8.1, leaseSharePct: 74, color: '#38bdf8' },
   GLO: { name: 'GOL Linhas Aéreas', iata: 'G3', country: 'Brazil', flag: '🇧🇷', alliance: 'Independent', onTimePct: 81, avgDelayMin: 13, avgFleetAge: 10.9, leaseSharePct: 79, color: '#fb923c' },
   AVA: { name: 'Avianca', iata: 'AV', country: 'Colombia', flag: '🇨🇴', alliance: 'Star Alliance', onTimePct: 80, avgDelayMin: 14, avgFleetAge: 9.2, leaseSharePct: 71, color: '#f43f5e' },
   CMP: { name: 'Copa Airlines', iata: 'CM', country: 'Panama', flag: '🇵🇦', alliance: 'Star Alliance', onTimePct: 88, avgDelayMin: 8, avgFleetAge: 9.5, leaseSharePct: 41, color: '#38bdf8' },
   ARG: { name: 'Aerolíneas Argentinas', iata: 'AR', country: 'Argentina', flag: '🇦🇷', alliance: 'SkyTeam', onTimePct: 76, avgDelayMin: 17, avgFleetAge: 11.8, leaseSharePct: 63, color: '#7dd3fc' },
+  LNE: { name: 'LATAM Ecuador', iata: 'XL', country: 'Ecuador', flag: '🇪🇨', alliance: 'Independent', onTimePct: 81, avgDelayMin: 13, avgFleetAge: 10.2, leaseSharePct: 64, color: '#818cf8' },
+  BOV: { name: 'Boliviana de Aviación', iata: 'OB', country: 'Bolivia', flag: '🇧🇴', alliance: 'Independent', onTimePct: 76, avgDelayMin: 17, avgFleetAge: 14.4, leaseSharePct: 58, color: '#38bdf8' },
+  LRC: { name: 'Avianca Costa Rica', iata: 'LR', country: 'Costa Rica', flag: '🇨🇷', alliance: 'Star Alliance', onTimePct: 81, avgDelayMin: 13, avgFleetAge: 8.9, leaseSharePct: 69, color: '#f43f5e' },
+  LAP: { name: 'LATAM Paraguay', iata: 'PZ', country: 'Paraguay', flag: '🇵🇾', alliance: 'Independent', onTimePct: 82, avgDelayMin: 12, avgFleetAge: 9.8, leaseSharePct: 61, color: '#818cf8' },
+  PUA: { name: 'Uruguay / Regional', iata: 'PU', country: 'Uruguay', flag: '🇺🇾', alliance: 'Independent', onTimePct: 80, avgDelayMin: 14, avgFleetAge: 10.5, leaseSharePct: 55, color: '#38bdf8' },
 };
 
 export const AIRCRAFT_SPECS = {
@@ -219,6 +260,43 @@ export const HUB_AIRPORTS = [
   { iata: 'BOG', icao: 'SKBO', city: 'Bogotá', country: 'Colombia', flag: '🇨🇴', lat: 4.7016, lon: -74.1469, delayBias: 4 },
   { iata: 'LIM', icao: 'SPJC', city: 'Lima', country: 'Peru', flag: '🇵🇪', lat: -12.0219, lon: -77.1143, delayBias: 2 },
   { iata: 'PTY', icao: 'MPTO', city: 'Panama City', country: 'Panama', flag: '🇵🇦', lat: 9.0714, lon: -79.3835, delayBias: -3 },
+  { iata: 'UIO', icao: 'SEQM', city: 'Quito', country: 'Ecuador', flag: '🇪🇨', lat: -0.1292, lon: -78.3575, delayBias: 2 },
+  { iata: 'VVI', icao: 'SLVR', city: 'Santa Cruz', country: 'Bolivia', flag: '🇧🇴', lat: -17.6448, lon: -63.1354, delayBias: 3 },
+  { iata: 'SJO', icao: 'MROC', city: 'San José', country: 'Costa Rica', flag: '🇨🇷', lat: 9.9939, lon: -84.2088, delayBias: 1 },
+  { iata: 'ASU', icao: 'SGAS', city: 'Asunción', country: 'Paraguay', flag: '🇵🇾', lat: -25.24, lon: -57.52, delayBias: 1 },
+  { iata: 'MVD', icao: 'SUMU', city: 'Montevideo', country: 'Uruguay', flag: '🇺🇾', lat: -34.8384, lon: -56.0308, delayBias: 0 },
+
+  // Pakistan & South Asia (expanded)
+  { iata: 'KHI', icao: 'OPKC', city: 'Karachi', country: 'Pakistan', flag: '🇵🇰', lat: 24.9065, lon: 67.1608, delayBias: 5 },
+  { iata: 'LHE', icao: 'OPLA', city: 'Lahore', country: 'Pakistan', flag: '🇵🇰', lat: 31.5216, lon: 74.4036, delayBias: 5 },
+  { iata: 'ISB', icao: 'OPIS', city: 'Islamabad', country: 'Pakistan', flag: '🇵🇰', lat: 33.549, lon: 72.8257, delayBias: 4 },
+  { iata: 'DAC', icao: 'VGHS', city: 'Dhaka', country: 'Bangladesh', flag: '🇧🇩', lat: 23.8433, lon: 90.3978, delayBias: 7 },
+  { iata: 'CMB', icao: 'VCBI', city: 'Colombo', country: 'Sri Lanka', flag: '🇱🇰', lat: 7.1808, lon: 79.8841, delayBias: 3 },
+  { iata: 'KTM', icao: 'VNKT', city: 'Kathmandu', country: 'Nepal', flag: '🇳🇵', lat: 27.6966, lon: 85.3591, delayBias: 8 },
+
+  // Middle East & Central Asia (expanded)
+  { iata: 'MCT', icao: 'OOMS', city: 'Muscat', country: 'Oman', flag: '🇴🇲', lat: 23.5933, lon: 58.2844, delayBias: -1 },
+  { iata: 'KWI', icao: 'OKKK', city: 'Kuwait City', country: 'Kuwait', flag: '🇰🇼', lat: 29.2266, lon: 47.9689, delayBias: 2 },
+  { iata: 'BAH', icao: 'OBBI', city: 'Bahrain', country: 'Bahrain', flag: '🇧🇭', lat: 26.2708, lon: 50.6336, delayBias: 0 },
+  { iata: 'AMM', icao: 'OJAI', city: 'Amman', country: 'Jordan', flag: '🇯🇴', lat: 31.7226, lon: 35.9932, delayBias: 2 },
+  { iata: 'BEY', icao: 'OLBA', city: 'Beirut', country: 'Lebanon', flag: '🇱🇧', lat: 33.8209, lon: 35.4884, delayBias: 3 },
+  { iata: 'IKA', icao: 'OIIE', city: 'Tehran', country: 'Iran', flag: '🇮🇷', lat: 35.4161, lon: 51.1522, delayBias: 7 },
+  { iata: 'BGW', icao: 'ORBI', city: 'Baghdad', country: 'Iraq', flag: '🇮🇶', lat: 33.2625, lon: 44.2346, delayBias: 6 },
+  { iata: 'ALA', icao: 'UAAA', city: 'Almaty', country: 'Kazakhstan', flag: '🇰🇿', lat: 43.3521, lon: 77.0405, delayBias: 2 },
+  { iata: 'TAS', icao: 'UTTT', city: 'Tashkent', country: 'Uzbekistan', flag: '🇺🇿', lat: 41.2579, lon: 69.2812, delayBias: 1 },
+
+  // Europe (expanded)
+  { iata: 'OSL', icao: 'ENGM', city: 'Oslo', country: 'Norway', flag: '🇳🇴', lat: 60.1939, lon: 11.1004, delayBias: 1 },
+  { iata: 'BRU', icao: 'EBBR', city: 'Brussels', country: 'Belgium', flag: '🇧🇪', lat: 50.9014, lon: 4.4844, delayBias: 3 },
+  { iata: 'PRG', icao: 'LKPR', city: 'Prague', country: 'Czechia', flag: '🇨🇿', lat: 50.1008, lon: 14.26, delayBias: 1 },
+  { iata: 'OTP', icao: 'LROP', city: 'Bucharest', country: 'Romania', flag: '🇷🇴', lat: 44.5711, lon: 26.085, delayBias: 3 },
+  { iata: 'SOF', icao: 'LBSF', city: 'Sofia', country: 'Bulgaria', flag: '🇧🇬', lat: 42.6967, lon: 23.4114, delayBias: 2 },
+  { iata: 'BEG', icao: 'LYBE', city: 'Belgrade', country: 'Serbia', flag: '🇷🇸', lat: 44.8184, lon: 20.3091, delayBias: 2 },
+  { iata: 'ZAG', icao: 'LDZA', city: 'Zagreb', country: 'Croatia', flag: '🇭🇷', lat: 45.7429, lon: 16.0688, delayBias: 1 },
+
+  // Africa (expanded)
+  { iata: 'ALG', icao: 'DAAG', city: 'Algiers', country: 'Algeria', flag: '🇩🇿', lat: 36.691, lon: 3.2154, delayBias: 4 },
+  { iata: 'TUN', icao: 'DTTA', city: 'Tunis', country: 'Tunisia', flag: '🇹🇳', lat: 36.851, lon: 10.2272, delayBias: 5 },
 ];
 
 export const AIRPORT_BY_IATA = Object.fromEntries(HUB_AIRPORTS.map((a) => [a.iata, a]));
@@ -233,6 +311,7 @@ export const COUNTRY_FLAGS = {
   'Germany': '🇩🇪',
   'France': '🇫🇷',
   'Netherlands': '🇳🇱',
+  'Belgium': '🇧🇪',
   'Spain': '🇪🇸',
   'Switzerland': '🇨🇭',
   'Austria': '🇦🇹',
@@ -243,6 +322,11 @@ export const COUNTRY_FLAGS = {
   'Finland': '🇫🇮',
   'Portugal': '🇵🇹',
   'Poland': '🇵🇱',
+  'Czechia': '🇨🇿',
+  'Romania': '🇷🇴',
+  'Bulgaria': '🇧🇬',
+  'Serbia': '🇷🇸',
+  'Croatia': '🇭🇷',
   'Hungary': '🇭🇺',
   'Greece': '🇬🇷',
   'Iceland': '🇮🇸',
@@ -252,10 +336,21 @@ export const COUNTRY_FLAGS = {
   'United Arab Emirates': '🇦🇪',
   'Qatar': '🇶🇦',
   'Saudi Arabia': '🇸🇦',
+  'Oman': '🇴🇲',
+  'Kuwait': '🇰🇼',
+  'Bahrain': '🇧🇭',
+  'Jordan': '🇯🇴',
+  'Lebanon': '🇱🇧',
+  'Iran': '🇮🇷',
+  'Iraq': '🇮🇶',
+  'Kazakhstan': '🇰🇿',
+  'Uzbekistan': '🇺🇿',
   'Israel': '🇮🇱',
   'Egypt': '🇪🇬',
   'Ethiopia': '🇪🇹',
   'Morocco': '🇲🇦',
+  'Algeria': '🇩🇿',
+  'Tunisia': '🇹🇳',
   'South Africa': '🇿🇦',
   'Nigeria': '🇳🇬',
   'Kenya': '🇰🇪',
@@ -266,6 +361,10 @@ export const COUNTRY_FLAGS = {
   'China': '🇨🇳',
   'Taiwan': '🇹🇼',
   'India': '🇮🇳',
+  'Pakistan': '🇵🇰',
+  'Bangladesh': '🇧🇩',
+  'Sri Lanka': '🇱🇰',
+  'Nepal': '🇳🇵',
   'Thailand': '🇹🇭',
   'Malaysia': '🇲🇾',
   'Indonesia': '🇮🇩',
@@ -279,6 +378,11 @@ export const COUNTRY_FLAGS = {
   'Panama': '🇵🇦',
   'Argentina': '🇦🇷',
   'Peru': '🇵🇪',
+  'Ecuador': '🇪🇨',
+  'Bolivia': '🇧🇴',
+  'Costa Rica': '🇨🇷',
+  'Paraguay': '🇵🇾',
+  'Uruguay': '🇺🇾',
 };
 
 export function countryFlag(country) {
