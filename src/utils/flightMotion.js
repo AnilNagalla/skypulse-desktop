@@ -117,3 +117,53 @@ export function formatEta(minutes) {
   const m = minutes % 60;
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
+
+export function formatClockLocal(iso) {
+  if (!iso) return '—';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '—';
+  return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+export function drawShipGlyph(ctx, x, y, headingDeg, size, color, isNavy = false, glow = false) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate((headingDeg || 0) * DEG2RAD);
+  if (glow || isNavy) {
+    ctx.shadowColor = color;
+    ctx.shadowBlur = glow ? 12 : 6;
+  }
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  // Pointed vessel hull pointing North (0°)
+  ctx.moveTo(0, -size * 1.35);
+  ctx.lineTo(size * 0.52, -size * 0.45);
+  ctx.lineTo(size * 0.52, size * 1.0);
+  ctx.lineTo(-size * 0.52, size * 1.0);
+  ctx.lineTo(-size * 0.52, -size * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  if (isNavy) {
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawTrainGlyph(ctx, x, y, size, color, glow = false) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (glow) {
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 11;
+  }
+  ctx.fillStyle = color;
+  ctx.strokeStyle = '#050a14';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(-size * 0.9, -size * 0.65, size * 1.8, size * 1.3, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}

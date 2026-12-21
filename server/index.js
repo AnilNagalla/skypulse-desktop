@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { getGlobalFlights, getViewportFlights, enrichFlightDetails } from './flightSources.js';
+import { getGlobalVessels, SHIPPING_LANES } from './maritimeDb.js';
+import { getGlobalRailData } from './railDb.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,16 +40,6 @@ function computeStats(flights = []) {
     byAirline[a] = (byAirline[a] || 0) + 1;
   }
 
-  const topCountries = Object.entries(byCountry)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 12)
-    .map(([name, count]) => ({ name, count }));
-
-  const topAirlines = Object.entries(byAirline)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 12)
-    .map(([name, count]) => ({ name, count }));
-
   return {
     totalTracked: flights.length,
     airborne,
@@ -56,8 +48,6 @@ function computeStats(flights = []) {
     military,
     countriesActive: Object.keys(byCountry).length,
     airlinesActive: Object.keys(byAirline).length,
-    topCountries,
-    topAirlines,
   };
 }
 
@@ -137,9 +127,42 @@ app.get('/api/flight/:icao24', async (req, res) => {
   }
 });
 
+app.get('/api/vessels', (_req, res) => {
+  const vessels = getGlobalVessels();
+  res.json({
+    vessels,
+    lanes: SHIPPING_LANES,
+    stats: {
+      total: vessels.length,
+      commercial: vessels.filter((v) => !v.isNavy).length,
+      navy: vessels.filter((v) => v.isNavy).length,
+    },
+    ts: Date.now(),
+  });
+});
+
+app.get('/api/rail', (_req, res) => {
+  const rail = getGlobalRailData();
+  res.json({
+    ...rail,
+    stats: {
+      corridors: rail.corridors.length,
+      trains: rail.trains.length,
+      delayed: rail.trains.filter((t) => t.delayMinutes > 0).length,
+    },
+    ts: Date.now(),
+  });
+});
+
 app.get('/api/stats', (_req, res) => {
+  const vessels = getGlobalVessels();
+  const rail = getGlobalRailData();
   res.json({
     ...computeStats(lastGlobalSnapshot.flights),
+    vessels: vessels.length,
+    navyVessels: vessels.filter((v) => v.isNavy).length,
+    trains: rail.trains.length,
+    railCorridors: rail.corridors.length,
     source: lastGlobalSnapshot.source,
     ts: lastGlobalSnapshot.ts,
   });
@@ -167,36 +190,42 @@ function broadcast(payload) {
   }
 }
 
+function buildSnapshotPayload(data) {
+  const vessels = getGlobalVessels();
+  const rail = getGlobalRailData();
+  return {
+    type: 'snapshot',
+    flights: data.flights,
+    vessels,
+    shippingLanes: SHIPPING_LANES,
+    railCorridors: rail.corridors,
+    trains: rail.trains,
+    stats: {
+      ...computeStats(data.flights),
+      vessels: vessels.length,
+      navyVessels: vessels.filter((v) => v.isNavy).length,
+      trains: rail.trains.length,
+      railCorridors: rail.corridors.length,
+    },
+    totalLive: data.totalLive || data.flights.length,
+    source: data.source,
+    error: data.error,
+    ts: Date.now(),
+  };
+}
+
 wss.on('connection', async (ws) => {
   if (lastGlobalSnapshot.flights.length === 0) {
     lastGlobalSnapshot = await getGlobalFlights();
   }
-  ws.send(
-    JSON.stringify({
-      type: 'snapshot',
-      flights: lastGlobalSnapshot.flights,
-      stats: computeStats(lastGlobalSnapshot.flights),
-      totalLive: lastGlobalSnapshot.totalLive || lastGlobalSnapshot.flights.length,
-      source: lastGlobalSnapshot.source,
-      error: lastGlobalSnapshot.error,
-      ts: Date.now(),
-    }),
-  );
+  ws.send(JSON.stringify(buildSnapshotPayload(lastGlobalSnapshot)));
 });
 
 async function refreshLoop() {
   try {
     const data = await getGlobalFlights({ force: true });
     lastGlobalSnapshot = data;
-    broadcast({
-      type: 'snapshot',
-      flights: data.flights,
-      stats: computeStats(data.flights),
-      totalLive: data.totalLive || data.flights.length,
-      source: data.source,
-      error: data.error,
-      ts: Date.now(),
-    });
+    broadcast(buildSnapshotPayload(data));
   } catch (err) {
     console.error('SkyPulse refresh error:', err.message);
   }

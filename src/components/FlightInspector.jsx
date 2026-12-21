@@ -13,7 +13,7 @@ import {
   Calendar,
   Info,
 } from 'lucide-react';
-import { formatAltitude, formatEta } from '../utils/flightMotion.js';
+import { formatAltitude, formatEta, formatClockLocal } from '../utils/flightMotion.js';
 
 export default function FlightInspector({
   flight,
@@ -122,6 +122,7 @@ export default function FlightInspector({
               </div>
               <div className="route-meta mono">
                 {route.distanceKm ? `${route.distanceKm.toLocaleString()} km` : 'En route'}
+                {route.totalFlightTimeMin ? ` · Total ${formatEta(route.totalFlightTimeMin)}` : ''}
                 {route.etaMin ? ` · ETA ${formatEta(route.etaMin)}` : ''}
               </div>
             </div>
@@ -129,6 +130,50 @@ export default function FlightInspector({
               <div className="airport-code mono">{dest?.iata || 'ARR'}</div>
               <div className="airport-city">{dest?.city || 'Destination pending'}</div>
             </div>
+          </div>
+        </div>
+
+        {/* Total Flight Time & Schedule Times (ABOVE Live Telemetry) */}
+        <div className="insp-section-title">
+          <Clock size={13} /> Flight Time & Schedule
+        </div>
+        <div className="insp-card">
+          <div className="total-time-row">
+            <span className="tel-label">Total Flight Time</span>
+            <span className="mono bold sky-text">
+              {route.totalFlightTimeMin ? formatEta(route.totalFlightTimeMin) : loading ? 'Calculating…' : '—'}
+            </span>
+          </div>
+          <div className="times-grid">
+            <div className="time-box">
+              <div className="tel-label">Origin Departure ({origin?.iata || 'DEP'})</div>
+              <div className="time-pair">
+                <span>Scheduled</span>
+                <span className="mono bold">{formatClockLocal(route.scheduledDepIso)}</span>
+              </div>
+              <div className="time-pair">
+                <span>Actual / Start</span>
+                <span className={`mono bold ${delay.delayMinutes > 10 ? 'warn' : 'pos'}`}>
+                  {formatClockLocal(route.actualDepIso)}
+                </span>
+              </div>
+            </div>
+            <div className="time-box">
+              <div className="tel-label">Arrival ({dest?.iata || 'ARR'})</div>
+              <div className="time-pair">
+                <span>Planned Land</span>
+                <span className="mono bold">{formatClockLocal(route.scheduledArrIso)}</span>
+              </div>
+              <div className="time-pair">
+                <span>Est. Landing</span>
+                <span className={`mono bold ${delay.delayMinutes > 10 ? 'warn' : 'pos'}`}>
+                  {formatClockLocal(route.estimatedArrIso)}
+                </span>
+              </div>
+            </div>
+          </div>
+          <div className="data-note">
+            <Info size={11} /> {route.timeSourceLabel || 'Local time shown · connect schedule API for live gate times'}
           </div>
         </div>
 

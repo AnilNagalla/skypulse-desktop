@@ -6,6 +6,8 @@ import {
   projectFlightPosition,
   altitudeColor,
   drawPlaneGlyph,
+  drawShipGlyph,
+  drawTrainGlyph,
   formatAltitude,
 } from '../utils/flightMotion.js';
 
@@ -14,39 +16,64 @@ const GRATICULE = geoGraticule10();
 
 export default function GlobeRadar3D({
   flights = [],
+  vessels = [],
+  shippingLanes = [],
+  railCorridors = [],
+  trains = [],
+  layers = { flights: true, vessels: false, rail: false },
   selectedFlight = null,
+  selectedEntity = null,
   selectedRoute = null,
   followSelected = false,
   autoRotate = true,
   showLabels = true,
   focusTarget = null,
   onSelectFlight,
+  onSelectEntity,
   onViewportChange,
 }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
-  const rotationRef = useRef([-20, -24, 0]); // [lambda, phi, gamma]
+  const rotationRef = useRef([-20, -24, 0]);
   const scaleFactorRef = useRef(1.0);
   const dragRef = useRef({ active: false, x: 0, y: 0, startRot: [0, 0, 0] });
-  const flightsRef = useRef(flights);
-  const selectedRef = useRef(selectedFlight);
-  const routeRef = useRef(selectedRoute);
-  const autoRotateRef = useRef(autoRotate);
-  const showLabelsRef = useRef(showLabels);
-  const followRef = useRef(followSelected);
-  const screenPointsRef = useRef([]);
+
+  const stateRef = useRef({
+    flights,
+    vessels,
+    shippingLanes,
+    railCorridors,
+    trains,
+    layers,
+    selectedFlight,
+    selectedEntity,
+    selectedRoute,
+    autoRotate,
+    showLabels,
+    followSelected,
+  });
+  const hitTargetsRef = useRef([]);
 
   const [hovered, setHovered] = useState(null);
   const [cursorPos, setCursorPos] = useState({ x: 0, y: 0 });
 
-  useEffect(() => { flightsRef.current = flights; }, [flights]);
-  useEffect(() => { selectedRef.current = selectedFlight; }, [selectedFlight]);
-  useEffect(() => { routeRef.current = selectedRoute; }, [selectedRoute]);
-  useEffect(() => { autoRotateRef.current = autoRotate; }, [autoRotate]);
-  useEffect(() => { showLabelsRef.current = showLabels; }, [showLabels]);
-  useEffect(() => { followRef.current = followSelected; }, [followSelected]);
+  useEffect(() => {
+    stateRef.current = {
+      flights,
+      vessels,
+      shippingLanes,
+      railCorridors,
+      trains,
+      layers,
+      selectedFlight,
+      selectedEntity,
+      selectedRoute,
+      autoRotate,
+      showLabels,
+      followSelected,
+    };
+  }, [flights, vessels, shippingLanes, railCorridors, trains, layers, selectedFlight, selectedEntity, selectedRoute, autoRotate, showLabels, followSelected]);
 
-  // Smooth jump when user clicks a quick-region button
   useEffect(() => {
     if (!focusTarget) return;
     rotationRef.current = [-focusTarget.lon, -Math.max(-65, Math.min(65, focusTarget.lat)), 0];
@@ -80,28 +107,24 @@ export default function GlobeRadar3D({
       const dt = Math.min(0.1, (nowPerf - lastTs) / 1000);
       lastTs = nowPerf;
       const nowMs = Date.now();
+      const st = stateRef.current;
 
       const w = container.clientWidth;
       const h = container.clientHeight;
       const cx = w / 2;
       const cy = h / 2;
-      const baseR = Math.min(w, h) * 0.43;
-      const radius = baseR * scaleFactorRef.current;
+      const radius = Math.min(w, h) * 0.43 * scaleFactorRef.current;
 
-      // Follow selected plane smoothly
-      const sel = selectedRef.current;
-      if (followRef.current && sel && !dragRef.current.active) {
-        const pos = projectFlightPosition(sel, nowMs);
-        const targetLambda = -pos.lon;
-        const targetPhi = -Math.max(-70, Math.min(70, pos.lat));
+      if (st.followSelected && st.selectedFlight && !dragRef.current.active) {
+        const pos = projectFlightPosition(st.selectedFlight, nowMs);
         const cur = rotationRef.current;
         rotationRef.current = [
-          cur[0] + (targetLambda - cur[0]) * Math.min(1, dt * 4),
-          cur[1] + (targetPhi - cur[1]) * Math.min(1, dt * 4),
+          cur[0] + (-pos.lon - cur[0]) * Math.min(1, dt * 4),
+          cur[1] + (-Math.max(-70, Math.min(70, pos.lat)) - cur[1]) * Math.min(1, dt * 4),
           0,
         ];
-      } else if (autoRotateRef.current && !dragRef.current.active) {
-        rotationRef.current = [rotationRef.current[0] - dt * 2.2, rotationRef.current[1], 0];
+      } else if (st.autoRotate && !dragRef.current.active) {
+        rotationRef.current = [rotationRef.current[0] - dt * 2.0, rotationRef.current[1], 0];
       }
 
       const projection = geoOrthographic()
@@ -115,7 +138,7 @@ export default function GlobeRadar3D({
 
       ctx.clearRect(0, 0, w, h);
 
-      // Atmospheric halo behind the globe
+      // Atmospheric glow
       const halo = ctx.createRadialGradient(cx, cy, radius * 0.88, cx, cy, radius * 1.18);
       halo.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
       halo.addColorStop(0.55, 'rgba(37, 99, 235, 0.10)');
@@ -126,14 +149,7 @@ export default function GlobeRadar3D({
       ctx.fill();
 
       // Deep ocean sphere
-      const ocean = ctx.createRadialGradient(
-        cx - radius * 0.28,
-        cy - radius * 0.3,
-        radius * 0.08,
-        cx,
-        cy,
-        radius,
-      );
+      const ocean = ctx.createRadialGradient(cx - radius * 0.28, cy - radius * 0.3, radius * 0.08, cx, cy, radius);
       ocean.addColorStop(0, '#0f2547');
       ocean.addColorStop(0.55, '#08152b');
       ocean.addColorStop(1, '#040914');
@@ -142,10 +158,10 @@ export default function GlobeRadar3D({
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle lat/lon graticule
+      // Graticule
       ctx.beginPath();
       path(GRATICULE);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.09)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
       ctx.lineWidth = 0.7;
       ctx.stroke();
 
@@ -158,127 +174,189 @@ export default function GlobeRadar3D({
       ctx.lineWidth = 0.75;
       ctx.stroke();
 
-      // Crisp sphere rim
+      // Rim
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
       ctx.lineWidth = 1.25;
       ctx.stroke();
 
-      // Draw selected flight great-circle route arc
-      const route = routeRef.current;
-      if (route?.origin && route?.dest) {
-        const lineGeo = {
-          type: 'LineString',
-          coordinates: [
-            [route.origin.lon, route.origin.lat],
-            [route.dest.lon, route.dest.lat],
-          ],
-        };
+      const hitTargets = [];
+      const placedLabels = [];
+      const zoomScale = scaleFactorRef.current;
+
+      // 1. Shipping lanes (subtle teal dashed lines)
+      if (st.layers.vessels && st.shippingLanes.length > 0) {
+        ctx.save();
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = 'rgba(45, 212, 191, 0.28)';
+        ctx.lineWidth = 1.1;
+        for (const lane of st.shippingLanes) {
+          ctx.beginPath();
+          path({
+            type: 'LineString',
+            coordinates: lane.waypoints.map(([lat, lon]) => [lon, lat]),
+          });
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 2. Global Rail corridors
+      if (st.layers.rail && st.railCorridors.length > 0) {
+        ctx.save();
+        for (const cor of st.railCorridors) {
+          ctx.beginPath();
+          path({
+            type: 'LineString',
+            coordinates: cor.waypoints.map(([lat, lon]) => [lon, lat]),
+          });
+          ctx.strokeStyle = `${cor.color || '#f59e0b'}cc`;
+          ctx.lineWidth = Math.max(1.5, Math.min(3.2, 1.8 * zoomScale));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 3. Selected flight great-circle arc
+      if (st.selectedRoute?.origin && st.selectedRoute?.dest) {
         ctx.save();
         ctx.beginPath();
-        path(lineGeo);
+        path({
+          type: 'LineString',
+          coordinates: [
+            [st.selectedRoute.origin.lon, st.selectedRoute.origin.lat],
+            [st.selectedRoute.dest.lon, st.selectedRoute.dest.lat],
+          ],
+        });
         ctx.setLineDash([6, 5]);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
         ctx.lineWidth = 2;
         ctx.stroke();
         ctx.restore();
+      }
 
-        // Origin & Dest beacons
-        [
-          { pt: route.origin, color: '#34d399', label: route.origin.iata },
-          { pt: route.dest, color: '#f59e0b', label: route.dest.iata },
-        ].forEach(({ pt, color, label }) => {
-          const d = geoDistance([pt.lon, pt.lat], centerLonLat);
-          if (d < Math.PI / 2) {
-            const xy = projection([pt.lon, pt.lat]);
-            if (xy) {
-              ctx.fillStyle = color;
-              ctx.beginPath();
-              ctx.arc(xy[0], xy[1], 4.5, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.font = '700 10px "JetBrains Mono", monospace';
-              ctx.fillStyle = '#f8fafc';
-              ctx.fillText(label || '', xy[0] + 7, xy[1] + 3);
+      // 4. Ships & Navy Fleet
+      if (st.layers.vessels) {
+        for (const v of st.vessels) {
+          const d = geoDistance([v.lon, v.lat], centerLonLat);
+          if (d > Math.PI / 2 - 0.015) continue;
+          const xy = projection([v.lon, v.lat]);
+          if (!xy) continue;
+          const isSel = st.selectedEntity?.kind === 'vessel' && st.selectedEntity?.id === v.id;
+          const sz = isSel ? 8.5 : v.isNavy ? 6.5 : 5.2;
+          drawShipGlyph(ctx, xy[0], xy[1], v.heading, sz, isSel ? '#fff' : v.color, v.isNavy, isSel);
+          hitTargets.push({ x: xy[0], y: xy[1], kind: 'vessel', item: v });
+
+          if (st.showLabels && (isSel || v.isNavy || zoomScale > 1.4)) {
+            const lx = xy[0] + sz + 4;
+            const ly = xy[1] + 3;
+            const collides = !isSel && placedLabels.some((b) => Math.abs(b.x - lx) < 72 && Math.abs(b.y - ly) < 14);
+            if (!collides && placedLabels.length < 70) {
+              placedLabels.push({ x: lx, y: ly });
+              ctx.font = '600 9px "JetBrains Mono", monospace';
+              const text = v.name.slice(0, 16);
+              const tw = ctx.measureText(text).width;
+              ctx.fillStyle = v.isNavy ? 'rgba(88, 28, 135, 0.78)' : 'rgba(6, 20, 30, 0.7)';
+              ctx.fillRect(lx - 2, ly - 8.5, tw + 4, 11);
+              ctx.fillStyle = isSel ? '#fff' : v.isNavy ? '#e9d5ff' : '#99f6e4';
+              ctx.fillText(text, lx, ly);
             }
           }
-        });
+        }
       }
 
-      // Draw all live flights visible on the front hemisphere
-      const visiblePoints = [];
-      const placedLabels = [];
-      const zoomScale = scaleFactorRef.current;
-      const list = flightsRef.current;
-      const selId = sel?.icao24;
+      // 5. Live Trains on Rail Corridors
+      if (st.layers.rail) {
+        for (const tr of st.trains) {
+          const d = geoDistance([tr.lon, tr.lat], centerLonLat);
+          if (d > Math.PI / 2 - 0.015) continue;
+          const xy = projection([tr.lon, tr.lat]);
+          if (!xy) continue;
+          const isSel = st.selectedEntity?.kind === 'rail' && st.selectedEntity?.id === tr.id;
+          const sz = isSel ? 7.5 : Math.max(4.5, Math.min(6.5, 4.8 * zoomScale));
+          drawTrainGlyph(ctx, xy[0], xy[1], sz, isSel ? '#fff' : tr.color, isSel);
+          hitTargets.push({ x: xy[0], y: xy[1], kind: 'rail', item: tr });
 
-      for (let i = 0; i < list.length; i++) {
-        const f = list[i];
-        const pos = projectFlightPosition(f, nowMs);
-        const d = geoDistance([pos.lon, pos.lat], centerLonLat);
-        if (d > Math.PI / 2 - 0.015) continue;
-
-        const xy = projection([pos.lon, pos.lat]);
-        if (!xy) continue;
-
-        const isSel = selId && f.icao24 === selId;
-        const color = altitudeColor(f.altitudeFt, f.isMilitary, isSel);
-        const size = isSel ? 9.5 : Math.max(4.5, Math.min(7.5, 5.2 * zoomScale));
-
-        // Heading adjusted for orthographic projection angle
-        const ahead = projectFlightPosition({ ...f, lat: pos.lat, lon: pos.lon, updatedAt: nowMs - 8000, speedKts: Math.max(400, f.speedKts || 400) }, nowMs);
-        const xyAhead = projection([ahead.lon, ahead.lat]);
-        const screenAngleDeg = xyAhead
-          ? (Math.atan2(xyAhead[1] - xy[1], xyAhead[0] - xy[0]) * 180) / Math.PI + 90
-          : f.heading;
-
-        // Subtle contrail tick
-        if (!f.onGround) {
-          const rad = ((screenAngleDeg - 90) * Math.PI) / 180;
-          const tailLen = isSel ? 22 : Math.min(14, 7 * zoomScale);
-          ctx.beginPath();
-          ctx.moveTo(xy[0], xy[1]);
-          ctx.lineTo(xy[0] - Math.cos(rad) * tailLen, xy[1] - Math.sin(rad) * tailLen);
-          ctx.strokeStyle = isSel ? 'rgba(255,255,255,0.65)' : `${color}44`;
-          ctx.lineWidth = isSel ? 1.8 : 1;
-          ctx.stroke();
-        }
-
-        drawPlaneGlyph(ctx, xy[0], xy[1], screenAngleDeg, size, color, isSel);
-
-        if (isSel) {
-          ctx.beginPath();
-          ctx.arc(xy[0], xy[1], 15, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-          ctx.lineWidth = 1.4;
-          ctx.stroke();
-        }
-
-        visiblePoints.push({ x: xy[0], y: xy[1], flight: f });
-
-        // Smart collision-free flight number labels
-        if (showLabelsRef.current && (isSel || zoomScale >= 1.15 || i % 3 === 0)) {
-          const lx = xy[0] + size + 5;
-          const ly = xy[1] + 3;
-          const boxW = 54;
-          const boxH = 14;
-          const collides =
-            !isSel &&
-            placedLabels.some((b) => Math.abs(b.x - lx) < boxW && Math.abs(b.y - ly) < boxH);
-          if (!collides && (isSel || placedLabels.length < (zoomScale > 1.8 ? 90 : 42))) {
-            placedLabels.push({ x: lx, y: ly });
-            ctx.font = isSel ? '700 10.5px "JetBrains Mono", monospace' : '600 9.5px "JetBrains Mono", monospace';
-            const labelText = f.flightNumber || f.callsign;
-            ctx.fillStyle = isSel ? 'rgba(15, 23, 42, 0.92)' : 'rgba(5, 10, 20, 0.65)';
-            const tw = ctx.measureText(labelText).width;
-            ctx.fillRect(lx - 2, ly - 9, tw + 5, 12);
-            ctx.fillStyle = isSel ? '#ffffff' : '#e2e8f0';
-            ctx.fillText(labelText, lx + 1, ly);
+          if (st.showLabels && (isSel || zoomScale >= 1.0)) {
+            const lx = xy[0] + sz + 5;
+            const ly = xy[1] + 3;
+            const collides = !isSel && placedLabels.some((b) => Math.abs(b.x - lx) < 70 && Math.abs(b.y - ly) < 14);
+            if (!collides && placedLabels.length < 85) {
+              placedLabels.push({ x: lx, y: ly });
+              ctx.font = '600 9px "JetBrains Mono", monospace';
+              const text = tr.trainNumber.slice(0, 15);
+              const tw = ctx.measureText(text).width;
+              ctx.fillStyle = 'rgba(20, 16, 8, 0.78)';
+              ctx.fillRect(lx - 2, ly - 8.5, tw + 4, 11);
+              ctx.fillStyle = isSel ? '#fff' : '#fde68a';
+              ctx.fillText(text, lx, ly);
+            }
           }
         }
       }
 
-      screenPointsRef.current = visiblePoints;
+      // 6. Flights
+      if (st.layers.flights) {
+        const selId = st.selectedFlight?.icao24;
+        for (let i = 0; i < st.flights.length; i++) {
+          const f = st.flights[i];
+          const pos = projectFlightPosition(f, nowMs);
+          const d = geoDistance([pos.lon, pos.lat], centerLonLat);
+          if (d > Math.PI / 2 - 0.015) continue;
+          const xy = projection([pos.lon, pos.lat]);
+          if (!xy) continue;
+
+          const isSel = selId && f.icao24 === selId;
+          const color = altitudeColor(f.altitudeFt, f.isMilitary, isSel);
+          const size = isSel ? 9.5 : Math.max(4.5, Math.min(7.5, 5.2 * zoomScale));
+
+          const ahead = projectFlightPosition({ ...f, lat: pos.lat, lon: pos.lon, updatedAt: nowMs - 8000, speedKts: Math.max(400, f.speedKts || 400) }, nowMs);
+          const xyAhead = projection([ahead.lon, ahead.lat]);
+          const screenAngleDeg = xyAhead
+            ? (Math.atan2(xyAhead[1] - xy[1], xyAhead[0] - xy[0]) * 180) / Math.PI + 90
+            : f.heading;
+
+          if (!f.onGround) {
+            const rad = ((screenAngleDeg - 90) * Math.PI) / 180;
+            const tailLen = isSel ? 22 : Math.min(14, 7 * zoomScale);
+            ctx.beginPath();
+            ctx.moveTo(xy[0], xy[1]);
+            ctx.lineTo(xy[0] - Math.cos(rad) * tailLen, xy[1] - Math.sin(rad) * tailLen);
+            ctx.strokeStyle = isSel ? 'rgba(255,255,255,0.65)' : `${color}44`;
+            ctx.lineWidth = isSel ? 1.8 : 1;
+            ctx.stroke();
+          }
+
+          drawPlaneGlyph(ctx, xy[0], xy[1], screenAngleDeg, size, color, isSel);
+          if (isSel) {
+            ctx.beginPath();
+            ctx.arc(xy[0], xy[1], 15, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+          }
+          hitTargets.push({ x: xy[0], y: xy[1], kind: 'flight', item: f });
+
+          if (st.showLabels && (isSel || zoomScale >= 1.2 || i % 4 === 0)) {
+            const lx = xy[0] + size + 5;
+            const ly = xy[1] + 3;
+            const collides = !isSel && placedLabels.some((b) => Math.abs(b.x - lx) < 56 && Math.abs(b.y - ly) < 14);
+            if (!collides && (isSel || placedLabels.length < (zoomScale > 1.8 ? 110 : 52))) {
+              placedLabels.push({ x: lx, y: ly });
+              ctx.font = isSel ? '700 10.5px "JetBrains Mono", monospace' : '600 9.5px "JetBrains Mono", monospace';
+              const labelText = f.flightNumber || f.callsign;
+              const tw = ctx.measureText(labelText).width;
+              ctx.fillStyle = isSel ? 'rgba(15, 23, 42, 0.92)' : 'rgba(5, 10, 20, 0.65)';
+              ctx.fillRect(lx - 2, ly - 9, tw + 5, 12);
+              ctx.fillStyle = isSel ? '#fff' : '#e2e8f0';
+              ctx.fillText(labelText, lx + 1, ly);
+            }
+          }
+        }
+      }
+
+      hitTargetsRef.current = hitTargets;
       animId = requestAnimationFrame(render);
     };
 
@@ -296,14 +374,14 @@ export default function GlobeRadar3D({
     const my = clientY - rect.top;
     let best = null;
     let bestDist = 16;
-    for (const pt of screenPointsRef.current) {
-      const d = Math.hypot(pt.x - mx, pt.y - my);
+    for (const t of hitTargetsRef.current) {
+      const d = Math.hypot(t.x - mx, t.y - my);
       if (d < bestDist) {
         bestDist = d;
-        best = pt.flight;
+        best = t;
       }
     }
-    return { flight: best, mx, my };
+    return best ? { ...best, mx, my } : null;
   };
 
   const handlePointerDown = (e) => {
@@ -330,10 +408,9 @@ export default function GlobeRadar3D({
       ];
       return;
     }
-
     const hit = findNearest(e.clientX, e.clientY);
-    if (hit?.flight) {
-      setHovered(hit.flight);
+    if (hit) {
+      setHovered(hit);
       setCursorPos({ x: hit.mx, y: hit.my });
     } else {
       setHovered(null);
@@ -343,16 +420,11 @@ export default function GlobeRadar3D({
   const handlePointerUp = (e) => {
     const wasMoved = dragRef.current.moved;
     dragRef.current.active = false;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
     if (!wasMoved) {
       const hit = findNearest(e.clientX, e.clientY);
-      if (hit?.flight && onSelectFlight) {
-        onSelectFlight(hit.flight);
-      }
+      if (hit?.kind === 'flight' && onSelectFlight) onSelectFlight(hit.item);
+      else if (hit && onSelectEntity) onSelectEntity(hit.item);
     } else if (onViewportChange) {
       const centerLat = -rotationRef.current[1];
       let centerLon = -rotationRef.current[0];
@@ -380,32 +452,54 @@ export default function GlobeRadar3D({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerLeave={() => {
-          dragRef.current.active = false;
-          setHovered(null);
-        }}
+        onPointerLeave={() => { dragRef.current.active = false; setHovered(null); }}
       />
       {hovered && (
         <div
           className="radar-tooltip"
           style={{
-            left: Math.min(cursorPos.x + 14, (containerRef.current?.clientWidth || 600) - 220),
+            left: Math.min(cursorPos.x + 14, (containerRef.current?.clientWidth || 600) - 230),
             top: Math.max(12, cursorPos.y - 12),
           }}
         >
-          <div className="radar-tooltip-top">
-            <span className="mono bold">{hovered.flightNumber || hovered.callsign}</span>
-            <span>{hovered.flag} {hovered.airlineName}</span>
-          </div>
-          <div className="radar-tooltip-meta mono">
-            <span>{formatAltitude(hovered.altitudeFt)}</span>
-            <span>{hovered.speedKts} kts</span>
-            <span>{hovered.heading}°</span>
-          </div>
-          {hovered.origin && hovered.dest && (
-            <div className="radar-tooltip-route mono">
-              {hovered.origin.iata} → {hovered.dest.iata} · {hovered.delayStatus}
-            </div>
+          {hovered.kind === 'flight' && (
+            <>
+              <div className="radar-tooltip-top">
+                <span className="mono bold">{hovered.item.flightNumber || hovered.item.callsign}</span>
+                <span>{hovered.item.flag} {hovered.item.airlineName}</span>
+              </div>
+              <div className="radar-tooltip-meta mono">
+                <span>{formatAltitude(hovered.item.altitudeFt)}</span>
+                <span>{hovered.item.speedKts} kts</span>
+                <span>{hovered.item.heading}°</span>
+              </div>
+            </>
+          )}
+          {hovered.kind === 'vessel' && (
+            <>
+              <div className="radar-tooltip-top">
+                <span className="bold">{hovered.item.name}</span>
+                <span>{hovered.item.flag}</span>
+              </div>
+              <div className="radar-tooltip-meta mono">
+                <span>{hovered.item.type}</span>
+                <span>{hovered.item.speedKts} kts</span>
+              </div>
+              <div className="radar-tooltip-route mono">{hovered.item.operator}</div>
+            </>
+          )}
+          {hovered.kind === 'rail' && (
+            <>
+              <div className="radar-tooltip-top">
+                <span className="bold">{hovered.item.trainNumber}</span>
+                <span>{hovered.item.flag}</span>
+              </div>
+              <div className="radar-tooltip-meta mono">
+                <span>{hovered.item.speedKmh} km/h</span>
+                <span>{hovered.item.delayStatus}</span>
+              </div>
+              <div className="radar-tooltip-route mono">{hovered.item.origin} → {hovered.item.destination}</div>
+            </>
           )}
         </div>
       )}

@@ -6,6 +6,8 @@ import {
   buildArcPoints,
   altitudeColor,
   drawPlaneGlyph,
+  drawShipGlyph,
+  drawTrainGlyph,
   formatAltitude,
 } from '../utils/flightMotion.js';
 
@@ -19,7 +21,7 @@ const TILE_LAYERS = {
     attribution: '&copy; Esri, HERE, Garmin, OpenStreetMap',
   },
   atlas: {
-    label: 'Atlas',
+    label: 'Regular',
     urls: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
     attribution: '&copy; OpenStreetMap contributors',
   },
@@ -35,13 +37,20 @@ const TILE_LAYERS = {
 
 export default function MapRadar2D({
   flights = [],
+  vessels = [],
+  shippingLanes = [],
+  railCorridors = [],
+  trains = [],
+  layers = { flights: true, vessels: false, rail: false },
   selectedFlight = null,
+  selectedEntity = null,
   selectedRoute = null,
   followSelected = false,
   mapStyle = 'dark',
   showLabels = true,
   focusTarget = null,
   onSelectFlight,
+  onSelectEntity,
   onViewportChange,
 }) {
   const containerRef = useRef(null);
@@ -50,26 +59,22 @@ export default function MapRadar2D({
   const mapRef = useRef(null);
   const tileGroupRef = useRef(null);
   const routeLayerRef = useRef(null);
+  const infraLayerRef = useRef(null);
 
-  const flightsRef = useRef(flights);
-  const selectedRef = useRef(selectedFlight);
-  const followRef = useRef(followSelected);
-  const showLabelsRef = useRef(showLabels);
-  const screenPointsRef = useRef([]);
+  const stateRef = useRef({ flights, vessels, trains, layers, selectedFlight, selectedEntity, followSelected, showLabels });
+  const hitTargetsRef = useRef([]);
 
   const [hovered, setHovered] = useState(null);
   const [cursorPos, setCursorPos] = useState({ x: 0, y: 0 });
 
-  useEffect(() => { flightsRef.current = flights; }, [flights]);
-  useEffect(() => { selectedRef.current = selectedFlight; }, [selectedFlight]);
-  useEffect(() => { followRef.current = followSelected; }, [followSelected]);
-  useEffect(() => { showLabelsRef.current = showLabels; }, [showLabels]);
+  useEffect(() => {
+    stateRef.current = { flights, vessels, trains, layers, selectedFlight, selectedEntity, followSelected, showLabels };
+  }, [flights, vessels, trains, layers, selectedFlight, selectedEntity, followSelected, showLabels]);
 
-  // Initialize Leaflet map once
   useEffect(() => {
     if (!mapElRef.current || mapRef.current) return;
     const map = L.map(mapElRef.current, {
-      center: [26, 8],
+      center: [26, 12],
       zoom: 2,
       minZoom: 2,
       maxZoom: 13,
@@ -94,36 +99,51 @@ export default function MapRadar2D({
       });
     });
 
-    return () => {
-      map.remove();
-      mapRef.current = null;
-    };
+    return () => { map.remove(); mapRef.current = null; };
   }, []);
 
-  // Switch tile layers when mapStyle changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (tileGroupRef.current) {
-      map.removeLayer(tileGroupRef.current);
-      tileGroupRef.current = null;
-    }
+    if (tileGroupRef.current) map.removeLayer(tileGroupRef.current);
     const cfg = TILE_LAYERS[mapStyle] || TILE_LAYERS.dark;
-    const group = L.layerGroup(
-      cfg.urls.map((u) => L.tileLayer(u, { attribution: cfg.attribution, maxZoom: 18 })),
-    );
+    const group = L.layerGroup(cfg.urls.map((u) => L.tileLayer(u, { attribution: cfg.attribution, maxZoom: 18 })));
     group.addTo(map);
     tileGroupRef.current = group;
   }, [mapStyle]);
 
-  // Jump to quick-region button
+  // Draw shipping lanes and global rail corridors on Leaflet
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (infraLayerRef.current) {
+      map.removeLayer(infraLayerRef.current);
+      infraLayerRef.current = null;
+    }
+    const items = [];
+    if (layers.vessels) {
+      for (const lane of shippingLanes) {
+        items.push(L.polyline(lane.waypoints, { color: '#2dd4bf', weight: 1.4, opacity: 0.35, dashArray: '4, 6' }));
+      }
+    }
+    if (layers.rail) {
+      for (const cor of railCorridors) {
+        items.push(L.polyline(cor.waypoints, { color: cor.color || '#f59e0b', weight: 2.6, opacity: 0.85 }));
+      }
+    }
+    if (items.length > 0) {
+      const grp = L.layerGroup(items);
+      grp.addTo(map);
+      infraLayerRef.current = grp;
+    }
+  }, [layers.vessels, layers.rail, shippingLanes, railCorridors]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !focusTarget) return;
     map.flyTo([focusTarget.lat, focusTarget.lon], focusTarget.zoom || 4, { duration: 1.0 });
   }, [focusTarget]);
 
-  // Draw selected flight great-circle route arc on Leaflet
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -134,30 +154,14 @@ export default function MapRadar2D({
     if (!selectedRoute?.origin || !selectedRoute?.dest) return;
     const pts = buildArcPoints(selectedRoute.origin, selectedRoute.dest, 60);
     const group = L.layerGroup([
-      L.polyline(pts, {
-        color: '#38bdf8',
-        weight: 2.2,
-        opacity: 0.85,
-        dashArray: '6, 6',
-      }),
-      L.circleMarker([selectedRoute.origin.lat, selectedRoute.origin.lon], {
-        radius: 5,
-        color: '#34d399',
-        fillColor: '#34d399',
-        fillOpacity: 1,
-      }).bindTooltip(`${selectedRoute.origin.iata} · ${selectedRoute.origin.city}`, { direction: 'top' }),
-      L.circleMarker([selectedRoute.dest.lat, selectedRoute.dest.lon], {
-        radius: 5,
-        color: '#f59e0b',
-        fillColor: '#f59e0b',
-        fillOpacity: 1,
-      }).bindTooltip(`${selectedRoute.dest.iata} · ${selectedRoute.dest.city}`, { direction: 'top' }),
+      L.polyline(pts, { color: '#38bdf8', weight: 2.2, opacity: 0.85, dashArray: '6, 6' }),
+      L.circleMarker([selectedRoute.origin.lat, selectedRoute.origin.lon], { radius: 5, color: '#34d399', fillColor: '#34d399', fillOpacity: 1 }),
+      L.circleMarker([selectedRoute.dest.lat, selectedRoute.dest.lon], { radius: 5, color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 1 }),
     ]);
     group.addTo(map);
     routeLayerRef.current = group;
   }, [selectedRoute]);
 
-  // High-FPS animated canvas overlay for continuous plane movement
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -185,84 +189,129 @@ export default function MapRadar2D({
       ctx.clearRect(0, 0, w, h);
 
       if (map) {
+        const st = stateRef.current;
         const nowMs = Date.now();
         const zoom = map.getZoom();
-        const list = flightsRef.current;
-        const sel = selectedRef.current;
-        const selId = sel?.icao24;
 
-        if (followRef.current && sel) {
-          const p = projectFlightPosition(sel, nowMs);
+        if (st.followSelected && st.selectedFlight) {
+          const p = projectFlightPosition(st.selectedFlight, nowMs);
           map.panTo([p.lat, p.lon], { animate: false });
         }
 
-        const visible = [];
+        const hitTargets = [];
         const placedLabels = [];
         const size = zoom >= 7 ? 8.5 : zoom >= 5 ? 7 : 5.5;
 
-        for (let i = 0; i < list.length; i++) {
-          const f = list[i];
-          const pos = projectFlightPosition(f, nowMs);
-          const pt = map.latLngToContainerPoint([pos.lat, pos.lon]);
-          if (pt.x < -30 || pt.x > w + 30 || pt.y < -30 || pt.y > h + 30) continue;
-
-          const isSel = selId && f.icao24 === selId;
-          const color = altitudeColor(f.altitudeFt, f.isMilitary, isSel);
-
-          if (!f.onGround) {
-            const rad = (((f.heading || 0) - 90) * Math.PI) / 180;
-            const tailLen = isSel ? 26 : Math.min(18, 6 + zoom * 1.4);
-            ctx.beginPath();
-            ctx.moveTo(pt.x, pt.y);
-            ctx.lineTo(pt.x - Math.cos(rad) * tailLen, pt.y - Math.sin(rad) * tailLen);
-            ctx.strokeStyle = isSel ? 'rgba(255,255,255,0.7)' : `${color}48`;
-            ctx.lineWidth = isSel ? 2 : 1.1;
-            ctx.stroke();
-          }
-
-          drawPlaneGlyph(ctx, pt.x, pt.y, f.heading || 0, isSel ? size + 3 : size, color, isSel);
-
-          if (isSel) {
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y, 16, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-          }
-
-          visible.push({ x: pt.x, y: pt.y, flight: f });
-
-          if (showLabelsRef.current && (isSel || zoom >= 4 || i % 3 === 0)) {
-            const lx = pt.x + size + 6;
-            const ly = pt.y + 3;
-            const collides =
-              !isSel &&
-              placedLabels.some((b) => Math.abs(b.x - lx) < 58 && Math.abs(b.y - ly) < 15);
-            if (!collides && (isSel || placedLabels.length < (zoom >= 6 ? 120 : 55))) {
-              placedLabels.push({ x: lx, y: ly });
-              const text = f.flightNumber || f.callsign;
-              ctx.font = isSel
-                ? '700 10.5px "JetBrains Mono", monospace'
-                : '600 9.5px "JetBrains Mono", monospace';
-              const tw = ctx.measureText(text).width;
-              ctx.fillStyle = isSel ? 'rgba(15, 23, 42, 0.94)' : 'rgba(5, 10, 20, 0.72)';
-              ctx.fillRect(lx - 2, ly - 9, tw + 5, 12);
-              ctx.fillStyle = isSel ? '#fff' : '#e2e8f0';
-              ctx.fillText(text, lx + 1, ly);
+        // Vessels & Navy
+        if (st.layers.vessels) {
+          for (const v of st.vessels) {
+            const pt = map.latLngToContainerPoint([v.lat, v.lon]);
+            if (pt.x < -30 || pt.x > w + 30 || pt.y < -30 || pt.y > h + 30) continue;
+            const isSel = st.selectedEntity?.kind === 'vessel' && st.selectedEntity?.id === v.id;
+            const sz = isSel ? 9 : v.isNavy ? 7 : 5.6;
+            drawShipGlyph(ctx, pt.x, pt.y, v.heading, sz, isSel ? '#fff' : v.color, v.isNavy, isSel);
+            hitTargets.push({ x: pt.x, y: pt.y, kind: 'vessel', item: v });
+            if (st.showLabels && (isSel || v.isNavy || zoom >= 4)) {
+              const lx = pt.x + sz + 5;
+              const ly = pt.y + 3;
+              if (isSel || !placedLabels.some((b) => Math.abs(b.x - lx) < 74 && Math.abs(b.y - ly) < 14)) {
+                placedLabels.push({ x: lx, y: ly });
+                ctx.font = '600 9px "JetBrains Mono", monospace';
+                const text = v.name.slice(0, 16);
+                const tw = ctx.measureText(text).width;
+                ctx.fillStyle = v.isNavy ? 'rgba(88, 28, 135, 0.82)' : 'rgba(6, 20, 30, 0.78)';
+                ctx.fillRect(lx - 2, ly - 8.5, tw + 4, 11);
+                ctx.fillStyle = isSel ? '#fff' : v.isNavy ? '#e9d5ff' : '#99f6e4';
+                ctx.fillText(text, lx, ly);
+              }
             }
           }
         }
-        screenPointsRef.current = visible;
+
+        // Rail Trains
+        if (st.layers.rail) {
+          for (const tr of st.trains) {
+            const pt = map.latLngToContainerPoint([tr.lat, tr.lon]);
+            if (pt.x < -30 || pt.x > w + 30 || pt.y < -30 || pt.y > h + 30) continue;
+            const isSel = st.selectedEntity?.kind === 'rail' && st.selectedEntity?.id === tr.id;
+            const sz = isSel ? 8 : Math.max(5, Math.min(7, size));
+            drawTrainGlyph(ctx, pt.x, pt.y, sz, isSel ? '#fff' : tr.color, isSel);
+            hitTargets.push({ x: pt.x, y: pt.y, kind: 'rail', item: tr });
+            if (st.showLabels && (isSel || zoom >= 3)) {
+              const lx = pt.x + sz + 5;
+              const ly = pt.y + 3;
+              if (isSel || !placedLabels.some((b) => Math.abs(b.x - lx) < 74 && Math.abs(b.y - ly) < 14)) {
+                placedLabels.push({ x: lx, y: ly });
+                ctx.font = '600 9px "JetBrains Mono", monospace';
+                const text = tr.trainNumber.slice(0, 16);
+                const tw = ctx.measureText(text).width;
+                ctx.fillStyle = 'rgba(20, 16, 8, 0.82)';
+                ctx.fillRect(lx - 2, ly - 8.5, tw + 4, 11);
+                ctx.fillStyle = isSel ? '#fff' : '#fde68a';
+                ctx.fillText(text, lx, ly);
+              }
+            }
+          }
+        }
+
+        // Flights
+        if (st.layers.flights) {
+          const selId = st.selectedFlight?.icao24;
+          for (let i = 0; i < st.flights.length; i++) {
+            const f = st.flights[i];
+            const pos = projectFlightPosition(f, nowMs);
+            const pt = map.latLngToContainerPoint([pos.lat, pos.lon]);
+            if (pt.x < -30 || pt.x > w + 30 || pt.y < -30 || pt.y > h + 30) continue;
+            const isSel = selId && f.icao24 === selId;
+            const color = altitudeColor(f.altitudeFt, f.isMilitary, isSel);
+
+            if (!f.onGround) {
+              const rad = (((f.heading || 0) - 90) * Math.PI) / 180;
+              const tailLen = isSel ? 26 : Math.min(18, 6 + zoom * 1.4);
+              ctx.beginPath();
+              ctx.moveTo(pt.x, pt.y);
+              ctx.lineTo(pt.x - Math.cos(rad) * tailLen, pt.y - Math.sin(rad) * tailLen);
+              ctx.strokeStyle = isSel ? 'rgba(255,255,255,0.7)' : `${color}48`;
+              ctx.lineWidth = isSel ? 2 : 1.1;
+              ctx.stroke();
+            }
+
+            drawPlaneGlyph(ctx, pt.x, pt.y, f.heading || 0, isSel ? size + 3 : size, color, isSel);
+            if (isSel) {
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, 16, 0, Math.PI * 2);
+              ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+              ctx.lineWidth = 1.5;
+              ctx.stroke();
+            }
+            hitTargets.push({ x: pt.x, y: pt.y, kind: 'flight', item: f });
+
+            if (st.showLabels && (isSel || zoom >= 4 || i % 3 === 0)) {
+              const lx = pt.x + size + 6;
+              const ly = pt.y + 3;
+              const collides = !isSel && placedLabels.some((b) => Math.abs(b.x - lx) < 58 && Math.abs(b.y - ly) < 15);
+              if (!collides && (isSel || placedLabels.length < (zoom >= 6 ? 120 : 60))) {
+                placedLabels.push({ x: lx, y: ly });
+                const text = f.flightNumber || f.callsign;
+                ctx.font = isSel ? '700 10.5px "JetBrains Mono", monospace' : '600 9.5px "JetBrains Mono", monospace';
+                const tw = ctx.measureText(text).width;
+                ctx.fillStyle = isSel ? 'rgba(15, 23, 42, 0.94)' : 'rgba(5, 10, 20, 0.72)';
+                ctx.fillRect(lx - 2, ly - 9, tw + 5, 12);
+                ctx.fillStyle = isSel ? '#fff' : '#e2e8f0';
+                ctx.fillText(text, lx + 1, ly);
+              }
+            }
+          }
+        }
+
+        hitTargetsRef.current = hitTargets;
       }
 
       animId = requestAnimationFrame(render);
     };
 
     animId = requestAnimationFrame(render);
-    return () => {
-      cancelAnimationFrame(animId);
-      ro.disconnect();
-    };
+    return () => { cancelAnimationFrame(animId); ro.disconnect(); };
   }, []);
 
   const hitTest = (clientX, clientY) => {
@@ -272,20 +321,17 @@ export default function MapRadar2D({
     const my = clientY - rect.top;
     let best = null;
     let bestD = 16;
-    for (const pt of screenPointsRef.current) {
-      const d = Math.hypot(pt.x - mx, pt.y - my);
-      if (d < bestD) {
-        bestD = d;
-        best = pt.flight;
-      }
+    for (const t of hitTargetsRef.current) {
+      const d = Math.hypot(t.x - mx, t.y - my);
+      if (d < bestD) { bestD = d; best = t; }
     }
-    return { flight: best, mx, my };
+    return best ? { ...best, mx, my } : null;
   };
 
   const handleMouseMove = (e) => {
     const hit = hitTest(e.clientX, e.clientY);
-    if (hit?.flight) {
-      setHovered(hit.flight);
+    if (hit) {
+      setHovered(hit);
       setCursorPos({ x: hit.mx, y: hit.my });
       if (mapElRef.current) mapElRef.current.style.cursor = 'pointer';
     } else {
@@ -296,9 +342,8 @@ export default function MapRadar2D({
 
   const handleClick = (e) => {
     const hit = hitTest(e.clientX, e.clientY);
-    if (hit?.flight && onSelectFlight) {
-      onSelectFlight(hit.flight);
-    }
+    if (hit?.kind === 'flight' && onSelectFlight) onSelectFlight(hit.item);
+    else if (hit && onSelectEntity) onSelectEntity(hit.item);
   };
 
   return (
@@ -315,23 +360,48 @@ export default function MapRadar2D({
         <div
           className="radar-tooltip"
           style={{
-            left: Math.min(cursorPos.x + 14, (containerRef.current?.clientWidth || 600) - 220),
+            left: Math.min(cursorPos.x + 14, (containerRef.current?.clientWidth || 600) - 230),
             top: Math.max(12, cursorPos.y - 12),
           }}
         >
-          <div className="radar-tooltip-top">
-            <span className="mono bold">{hovered.flightNumber || hovered.callsign}</span>
-            <span>{hovered.flag} {hovered.airlineName}</span>
-          </div>
-          <div className="radar-tooltip-meta mono">
-            <span>{formatAltitude(hovered.altitudeFt)}</span>
-            <span>{hovered.speedKts} kts</span>
-            <span>{hovered.heading}°</span>
-          </div>
-          {hovered.origin && hovered.dest && (
-            <div className="radar-tooltip-route mono">
-              {hovered.origin.iata} → {hovered.dest.iata} · {hovered.delayStatus}
-            </div>
+          {hovered.kind === 'flight' && (
+            <>
+              <div className="radar-tooltip-top">
+                <span className="mono bold">{hovered.item.flightNumber || hovered.item.callsign}</span>
+                <span>{hovered.item.flag} {hovered.item.airlineName}</span>
+              </div>
+              <div className="radar-tooltip-meta mono">
+                <span>{formatAltitude(hovered.item.altitudeFt)}</span>
+                <span>{hovered.item.speedKts} kts</span>
+                <span>{hovered.item.heading}°</span>
+              </div>
+            </>
+          )}
+          {hovered.kind === 'vessel' && (
+            <>
+              <div className="radar-tooltip-top">
+                <span className="bold">{hovered.item.name}</span>
+                <span>{hovered.item.flag}</span>
+              </div>
+              <div className="radar-tooltip-meta mono">
+                <span>{hovered.item.type}</span>
+                <span>{hovered.item.speedKts} kts</span>
+              </div>
+              <div className="radar-tooltip-route mono">{hovered.item.operator}</div>
+            </>
+          )}
+          {hovered.kind === 'rail' && (
+            <>
+              <div className="radar-tooltip-top">
+                <span className="bold">{hovered.item.trainNumber}</span>
+                <span>{hovered.item.flag}</span>
+              </div>
+              <div className="radar-tooltip-meta mono">
+                <span>{hovered.item.speedKmh} km/h</span>
+                <span>{hovered.item.delayStatus}</span>
+              </div>
+              <div className="radar-tooltip-route mono">{hovered.item.origin} → {hovered.item.destination}</div>
+            </>
           )}
         </div>
       )}
