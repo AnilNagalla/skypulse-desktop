@@ -595,6 +595,53 @@ body {
 }
 .route-meta { font-size: 9.5px; color: var(--text-secondary); line-height: 1.15; }
 
+/* Airport Code Hover Tooltip */
+.airport-hover {
+  position: relative;
+  cursor: help;
+  outline: none;
+}
+.airport-tooltip {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 900;
+  min-width: 195px;
+  max-width: 245px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(6, 12, 26, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-3px);
+  transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+  pointer-events: none;
+}
+.airport-tooltip.left { left: 0; }
+.airport-tooltip.right { right: 0; }
+.airport-hover:hover .airport-tooltip,
+.airport-hover:focus-within .airport-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+.at-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #f8fafc;
+  margin-bottom: 2px;
+}
+.at-icao { font-size: 10px; color: var(--text-muted); }
+.at-flag { margin-left: auto; font-size: 12px; }
+.at-name { font-size: 11px; font-weight: 600; color: #e2e8f0; line-height: 1.25; }
+.at-loc { font-size: 10px; color: var(--text-secondary); margin-top: 1px; }
+.at-meta { font-size: 9.5px; color: var(--text-muted); margin-top: 4px; }
+.at-bias { font-size: 9.5px; font-weight: 600; margin-top: 3px; }
+
 /* Telemetry Grid */
 .telemetry-grid {
   display: grid;

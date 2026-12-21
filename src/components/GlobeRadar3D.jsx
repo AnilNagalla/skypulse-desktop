@@ -36,6 +36,7 @@ export default function GlobeRadar3D({
   onSelectEntity,
   onSelectCity,
   onViewportChange,
+  onToggleAutoRotate,
 }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
@@ -488,6 +489,7 @@ export default function GlobeRadar3D({
       if (hit?.kind === 'flight' && onSelectFlight) onSelectFlight(hit.item);
       else if (hit?.kind === 'city' && onSelectCity) onSelectCity(hit.item);
       else if (hit && onSelectEntity) onSelectEntity(hit.item);
+      else if (onToggleAutoRotate) onToggleAutoRotate();
     } else if (onViewportChange) {
       const centerLat = -rotationRef.current[1];
       let centerLon = -rotationRef.current[0];

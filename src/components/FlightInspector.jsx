@@ -146,31 +146,71 @@ export default function FlightInspector({
         {(() => {
           const vr = flight.verticalRateFpm ?? 0;
           const alt = flight.altitudeFt ?? 0;
+          // Lucide <Plane /> points upper-right (-45° from horizontal), so +45° is EXACTLY flat East.
           let routePhase = delay.flightPhase || 'En Route';
-          let planeRotateDeg = 90; // flat right = cruising / level
+          let planeRotateDeg = 45; // flat right = cruising / level
           if (flight.onGround) {
             routePhase = flight.speedKts > 20 ? 'Taxi / Takeoff' : 'At Gate';
-            planeRotateDeg = flight.speedKts > 20 ? 78 : 90;
+            planeRotateDeg = flight.speedKts > 20 ? 32 : 45;
           } else if (alt > 0 && alt < 6000 && vr < -250) {
             routePhase = 'Landing / Approach';
-            planeRotateDeg = 115; // nose down
+            planeRotateDeg = 72; // nose down
           } else if (vr < -350) {
             routePhase = 'Descending';
-            planeRotateDeg = 110; // nose down
+            planeRotateDeg = 65; // nose down
           } else if (vr > 350 && alt < 35000) {
             routePhase = 'Climbing';
-            planeRotateDeg = 66; // nose up
+            planeRotateDeg = 20; // nose up
           } else if (alt >= 25000) {
             routePhase = 'Cruising Altitude';
-            planeRotateDeg = 90; // flat
+            planeRotateDeg = 45; // flat
           }
+
+          const renderAirportTooltip = (ap, label, align) => {
+            if (!ap) return null;
+            const bias = Number.isFinite(ap.delayBias) ? ap.delayBias : null;
+            const biasLabel =
+              bias === null
+                ? null
+                : bias <= 0
+                  ? 'Low delay tendency'
+                  : bias <= 3
+                    ? 'Moderate delay tendency'
+                    : 'Elevated delay tendency';
+            return (
+              <div className={`airport-tooltip ${align}`} role="tooltip">
+                <div className="at-head">
+                  <span className="mono bold">{ap.iata || ap.icao || label}</span>
+                  {ap.icao && ap.icao !== ap.iata && <span className="at-icao mono">{ap.icao}</span>}
+                  {ap.flag && <span className="at-flag">{ap.flag}</span>}
+                </div>
+                <div className="at-name">{ap.name || ap.city || `${label} Airport`}</div>
+                {(ap.city || ap.country) && (
+                  <div className="at-loc">
+                    {[ap.city, ap.country].filter(Boolean).join(', ')}
+                  </div>
+                )}
+                {Number.isFinite(ap.lat) && Number.isFinite(ap.lon) && (
+                  <div className="at-meta mono">
+                    {ap.lat.toFixed(2)}°, {ap.lon.toFixed(2)}°
+                  </div>
+                )}
+                {biasLabel && (
+                  <div className={`at-bias ${bias <= 0 ? 'pos' : bias <= 3 ? 'neutral' : 'warn'}`}>
+                    {biasLabel}
+                  </div>
+                )}
+              </div>
+            );
+          };
 
           return (
             <div className="insp-card route-card">
               <div className="route-row">
-                <div className="airport-col">
+                <div className="airport-col airport-hover" tabIndex={0}>
                   <div className="airport-code mono">{origin?.iata || 'DEP'}</div>
-                  <div className="airport-city" title={origin?.city || ''}>{origin?.city || 'Origin pending'}</div>
+                  <div className="airport-city">{origin?.city || 'Origin pending'}</div>
+                  {renderAirportTooltip(origin, 'Origin', 'left')}
                 </div>
                 <div className="route-center">
                   <div className="route-track">
@@ -186,9 +226,10 @@ export default function FlightInspector({
                   </div>
                   <div className="route-meta mono">{routePhase}</div>
                 </div>
-                <div className="airport-col right">
+                <div className="airport-col right airport-hover" tabIndex={0}>
                   <div className="airport-code mono">{dest?.iata || 'ARR'}</div>
-                  <div className="airport-city" title={dest?.city || ''}>{dest?.city || 'Destination pending'}</div>
+                  <div className="airport-city">{dest?.city || 'Destination pending'}</div>
+                  {renderAirportTooltip(dest, 'Destination', 'right')}
                 </div>
               </div>
               {(origin?.name || dest?.name) && (

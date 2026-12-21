@@ -696,6 +696,7 @@ export default function App() {
             onSelectEntity={handleSelectEntity}
             onSelectCity={handleSelectCity}
             onViewportChange={handleViewportChange}
+            onToggleAutoRotate={() => setAutoRotate((v) => !v)}
           />
         ) : (
           <MapRadar2D
