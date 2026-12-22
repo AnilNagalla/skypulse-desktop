@@ -191,33 +191,41 @@ export default function MapRadar2D({
     const hasEndpoints = selectedRoute?.origin?.lat != null && selectedRoute?.dest?.lat != null;
     if (!hasTrack && !hasEndpoints) return;
 
+    const fallbackArc = (!selectedRoute?.origin?.lat || !selectedRoute?.dest?.lat) && selectedFlight
+      ? resolveFlightArc(selectedFlight, resolvedRoutes)
+      : null;
+    const effOrigin = selectedRoute?.origin?.lat != null ? selectedRoute.origin : fallbackArc?.origin || null;
+    const effDest = selectedRoute?.dest?.lat != null ? selectedRoute.dest : fallbackArc?.dest || null;
+
     const layersList = [];
     if (hasTrack) {
       const traceLatLngs = selectedRoute.trackPoints.map((p) => [p[0], p[1]]);
-      layersList.push(L.polyline(traceLatLngs, { color: '#ef4444', weight: 2.6, opacity: 0.85 }));
-      // If origin/dest are known, connect remaining route faintly as dashed line
-      if (selectedRoute.origin?.lat != null) {
+      layersList.push(L.polyline(traceLatLngs, { color: '#ef4444', weight: 2.6, opacity: 0.88 }));
+
+      // Dashed lead-in from origin airport to start of recorded trace
+      if (effOrigin?.lat != null) {
         layersList.push(
-          L.polyline(buildArcPoints(selectedRoute.origin, { lat: traceLatLngs[0][0], lon: traceLatLngs[0][1] }, 20), {
+          L.polyline(buildArcPoints(effOrigin, { lat: traceLatLngs[0][0], lon: traceLatLngs[0][1] }, 24), {
             color: '#ef4444',
-            weight: 1.4,
+            weight: 1.5,
             opacity: 0.45,
             dashArray: '5, 5',
           }),
         );
-        layersList.push(L.circleMarker([selectedRoute.origin.lat, selectedRoute.origin.lon], { radius: 5, color: '#34d399', fillColor: '#34d399', fillOpacity: 1 }));
+        layersList.push(L.circleMarker([effOrigin.lat, effOrigin.lon], { radius: 5, color: '#34d399', fillColor: '#34d399', fillOpacity: 1 }));
       }
-      if (selectedRoute.dest?.lat != null) {
+      // Dashed forward trajectory from live aircraft position to destination airport
+      if (effDest?.lat != null) {
         const lastPt = traceLatLngs[traceLatLngs.length - 1];
         layersList.push(
-          L.polyline(buildArcPoints({ lat: lastPt[0], lon: lastPt[1] }, selectedRoute.dest, 28), {
+          L.polyline(buildArcPoints({ lat: lastPt[0], lon: lastPt[1] }, effDest, 32), {
             color: '#ef4444',
-            weight: 1.6,
-            opacity: 0.5,
-            dashArray: '5, 5',
+            weight: 1.8,
+            opacity: 0.58,
+            dashArray: '6, 5',
           }),
         );
-        layersList.push(L.circleMarker([selectedRoute.dest.lat, selectedRoute.dest.lon], { radius: 5, color: '#f87171', fillColor: '#ef4444', fillOpacity: 1 }));
+        layersList.push(L.circleMarker([effDest.lat, effDest.lon], { radius: 5, color: '#f87171', fillColor: '#ef4444', fillOpacity: 1 }));
       }
     } else if (hasEndpoints) {
       const pts = buildArcPoints(selectedRoute.origin, selectedRoute.dest, 60);
@@ -229,7 +237,7 @@ export default function MapRadar2D({
     const group = L.layerGroup(layersList);
     group.addTo(map);
     routeLayerRef.current = group;
-  }, [selectedRoute]);
+  }, [selectedRoute, selectedFlight, resolvedRoutes]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

@@ -89,7 +89,7 @@ export default function App() {
   const [showLabels, setShowLabels] = useState(true);
   const [showCities, setShowCities] = useState(true);
   const [showFlags, setShowFlags] = useState(false);
-  const [showFlightTracks, setShowFlightTracks] = useState(false);
+  const [showFlightTracks, setShowFlightTracks] = useState(true);
   const [resolvedRoutes, setResolvedRoutes] = useState({});
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
