@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { geoOrthographic, geoPath, geoGraticule10, geoDistance } from 'd3-geo';
+import { geoOrthographic, geoPath, geoGraticule10, geoDistance, geoCircle } from 'd3-geo';
 import { feature } from 'topojson-client';
 import worldAtlas from 'world-atlas/countries-110m.json';
 import {
@@ -13,6 +13,7 @@ import {
 
 import { WORLD_COUNTRIES, MAJOR_CITIES } from '../data/citiesDb.js';
 import { resolveFlightArc } from '../utils/flightTracks.js';
+import { getNightCenter } from '../utils/solarTerminator.js';
 
 const COUNTRIES_GEO = feature(worldAtlas, worldAtlas.objects.countries);
 const GRATICULE = geoGraticule10();
@@ -23,7 +24,8 @@ export default function GlobeRadar3D({
   shippingLanes = [],
   railCorridors = [],
   trains = [],
-  layers = { flights: true, vessels: false, rail: false },
+  satellites = [],
+  layers = { flights: true, vessels: false, rail: false, weather: false, alerts: false, space: false },
   showCities = true,
   showFlags = false,
   showFlightTracks = false,
@@ -54,6 +56,7 @@ export default function GlobeRadar3D({
     shippingLanes,
     railCorridors,
     trains,
+    satellites,
     layers,
     showCities,
     showFlags,
@@ -79,6 +82,7 @@ export default function GlobeRadar3D({
       shippingLanes,
       railCorridors,
       trains,
+      satellites,
       layers,
       showCities,
       showFlags,
@@ -92,7 +96,7 @@ export default function GlobeRadar3D({
       showLabels,
       followSelected,
     };
-  }, [flights, vessels, shippingLanes, railCorridors, trains, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, selectedRoute, autoRotate, showLabels, followSelected]);
+  }, [flights, vessels, shippingLanes, railCorridors, trains, satellites, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, selectedRoute, autoRotate, showLabels, followSelected]);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -193,6 +197,19 @@ export default function GlobeRadar3D({
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
       ctx.lineWidth = 0.75;
       ctx.stroke();
+
+      // Day / Night solar terminator (Space layer)
+      if (st.layers.space) {
+        const nightCenter = getNightCenter(new Date(nowMs));
+        const nightGeo = geoCircle().center([nightCenter.lon, nightCenter.lat]).radius(90)();
+        ctx.beginPath();
+        path(nightGeo);
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.46)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
 
       // Rim
       ctx.beginPath();
@@ -582,7 +599,81 @@ export default function GlobeRadar3D({
               ctx.fillText(f.flag, lx, ly);
             }
           }
+          if (st.layers.alerts && (f.squawk === '7700' || f.squawk === '7600' || f.squawk === '7500')) {
+            const pulse = (Math.sin(nowMs / 240) + 1) / 2;
+            ctx.beginPath();
+            ctx.arc(xy[0], xy[1], 11 + pulse * 13, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(244, 63, 94, ${0.85 - pulse * 0.5})`;
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+            ctx.font = '700 9px "JetBrains Mono", monospace';
+            ctx.fillStyle = '#fda4af';
+            ctx.fillText(`SQ ${f.squawk}`, xy[0] + size + 5, xy[1] - 8);
+          }
         }
+      }
+
+      // Emergency Alerts standalone highlight if Flights layer is unchecked
+      if (!st.layers.flights && st.layers.alerts) {
+        for (const f of st.flights) {
+          if (f.squawk !== '7700' && f.squawk !== '7600' && f.squawk !== '7500') continue;
+          const pos = projectFlightPosition(f, nowMs);
+          const d = geoDistance([pos.lon, pos.lat], centerLonLat);
+          if (d > Math.PI / 2 - 0.015) continue;
+          const xy = projection([pos.lon, pos.lat]);
+          if (!xy) continue;
+          const pulse = (Math.sin(nowMs / 240) + 1) / 2;
+          ctx.beginPath();
+          ctx.arc(xy[0], xy[1], 10 + pulse * 14, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(244, 63, 94, ${0.9 - pulse * 0.55})`;
+          ctx.lineWidth = 2.3;
+          ctx.stroke();
+          drawPlaneGlyph(ctx, xy[0], xy[1], f.heading || 0, 7, '#f43f5e', true);
+          ctx.font = '700 9.5px "JetBrains Mono", monospace';
+          ctx.fillStyle = '#fecdd3';
+          ctx.fillText(`${f.flightNumber || f.callsign} · SQ ${f.squawk}`, xy[0] + 13, xy[1] + 3);
+          hitTargets.push({ x: xy[0], y: xy[1], kind: 'flight', item: f });
+        }
+      }
+
+      // Space layer: Live ISS + orbital trail
+      if (st.layers.space && Array.isArray(st.satellites) && st.satellites.length > 0) {
+        ctx.save();
+        for (const sat of st.satellites) {
+          if (Array.isArray(sat.trail) && sat.trail.length >= 2) {
+            ctx.beginPath();
+            path({ type: 'LineString', coordinates: sat.trail.map(([la, lo]) => [lo, la]) });
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          const d = geoDistance([sat.lon, sat.lat], centerLonLat);
+          if (d > Math.PI / 2 - 0.015) continue;
+          const xy = projection([sat.lon, sat.lat]);
+          if (!xy) continue;
+          const pulse = (Math.sin(nowMs / 450) + 1) / 2;
+          ctx.beginPath();
+          ctx.arc(xy[0], xy[1], 11 + pulse * 9, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(56, 189, 248, ${0.72 - pulse * 0.45})`;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.fillStyle = '#e0f2fe';
+          ctx.strokeStyle = '#0284c7';
+          ctx.lineWidth = 1.8;
+          ctx.fillRect(xy[0] - 5, xy[1] - 5, 10, 10);
+          ctx.strokeRect(xy[0] - 5, xy[1] - 5, 10, 10);
+          ctx.font = '700 10px "JetBrains Mono", monospace';
+          const lbl = `${sat.name} · ${sat.altitudeKm}km`;
+          const tw = ctx.measureText(lbl).width;
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+          ctx.fillRect(xy[0] + 9, xy[1] - 9, tw + 6, 13);
+          ctx.fillStyle = '#7dd3fc';
+          ctx.fillText(lbl, xy[0] + 12, xy[1] + 1);
+          hitTargets.push({ x: xy[0], y: xy[1], kind: 'satellite', item: sat });
+        }
+        ctx.restore();
       }
 
       hitTargetsRef.current = hitTargets;
@@ -746,6 +837,21 @@ export default function GlobeRadar3D({
               </div>
               <div style={{ fontSize: 10, color: '#cbd5e1', marginTop: 3 }}>
                 {(hovered.item.famousFor || []).slice(0, 3).join(' · ')}
+              </div>
+            </>
+          )}
+          {hovered.kind === 'satellite' && (
+            <>
+              <div className="radar-tooltip-top">
+                <span className="mono bold" style={{ color: '#7dd3fc' }}>🛰 {hovered.item.name}</span>
+                <span style={{ color: '#94a3b8', fontSize: 10 }}>NORAD {hovered.item.noradId}</span>
+              </div>
+              <div className="radar-tooltip-meta mono">
+                <span>Alt: {hovered.item.altitudeKm} km</span>
+                <span>{hovered.item.velocityKmh.toLocaleString()} km/h</span>
+              </div>
+              <div className="radar-tooltip-route mono">
+                {hovered.item.lat.toFixed(2)}°, {hovered.item.lon.toFixed(2)}° · {hovered.item.visibility}
               </div>
             </>
           )}

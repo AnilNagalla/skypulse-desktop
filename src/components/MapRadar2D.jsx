@@ -13,6 +13,7 @@ import {
 
 import { MAJOR_CITIES } from '../data/citiesDb.js';
 import { resolveFlightArc } from '../utils/flightTracks.js';
+import { buildNightPolygonLatLngs } from '../utils/solarTerminator.js';
 
 const TILE_LAYERS = {
   dark: {
@@ -47,7 +48,9 @@ export default function MapRadar2D({
   shippingLanes = [],
   railCorridors = [],
   trains = [],
-  layers = { flights: true, vessels: false, rail: false },
+  layers = { flights: true, vessels: false, rail: false, weather: false, alerts: false, space: false },
+  weatherRadarUrl = null,
+  satellites = [],
   showCities = true,
   showFlags = false,
   showFlightTracks = false,
@@ -72,16 +75,18 @@ export default function MapRadar2D({
   const tileGroupRef = useRef(null);
   const routeLayerRef = useRef(null);
   const infraLayerRef = useRef(null);
+  const weatherLayerRef = useRef(null);
+  const nightLayerRef = useRef(null);
 
-  const stateRef = useRef({ flights, vessels, trains, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels });
+  const stateRef = useRef({ flights, vessels, trains, satellites, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels });
   const hitTargetsRef = useRef([]);
 
   const [hovered, setHovered] = useState(null);
   const [cursorPos, setCursorPos] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
-    stateRef.current = { flights, vessels, trains, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels };
-  }, [flights, vessels, trains, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels]);
+    stateRef.current = { flights, vessels, trains, satellites, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels };
+  }, [flights, vessels, trains, satellites, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels]);
 
   useEffect(() => {
     if (!mapElRef.current || mapRef.current) return;
@@ -173,6 +178,54 @@ export default function MapRadar2D({
       infraLayerRef.current = grp;
     }
   }, [layers.vessels, layers.rail, shippingLanes, railCorridors]);
+
+  // Live RainViewer weather precipitation radar overlay
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (weatherLayerRef.current) {
+      map.removeLayer(weatherLayerRef.current);
+      weatherLayerRef.current = null;
+    }
+    if (layers.weather && weatherRadarUrl) {
+      const layer = L.tileLayer(weatherRadarUrl, {
+        attribution: '&copy; RainViewer',
+        opacity: 0.58,
+        maxNativeZoom: 7,
+        maxZoom: 22,
+        zIndex: 360,
+      });
+      layer.addTo(map);
+      weatherLayerRef.current = layer;
+    }
+  }, [layers.weather, weatherRadarUrl]);
+
+  // Real-time Day / Night solar terminator polygon (active with Space layer)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (nightLayerRef.current) {
+      map.removeLayer(nightLayerRef.current);
+      nightLayerRef.current = null;
+    }
+    if (!layers.space) return;
+    const drawNight = () => {
+      if (nightLayerRef.current) map.removeLayer(nightLayerRef.current);
+      const pts = buildNightPolygonLatLngs(new Date(), 72);
+      const poly = L.polygon(pts, {
+        color: 'rgba(148, 163, 184, 0.3)',
+        weight: 1,
+        fillColor: '#020617',
+        fillOpacity: 0.42,
+        interactive: false,
+      });
+      poly.addTo(map);
+      nightLayerRef.current = poly;
+    };
+    drawNight();
+    const t = setInterval(drawNight, 60_000);
+    return () => clearInterval(t);
+  }, [layers.space]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -512,7 +565,87 @@ export default function MapRadar2D({
                 ctx.fillText(f.flag, lx, ly);
               }
             }
+            if (st.layers.alerts && (f.squawk === '7700' || f.squawk === '7600' || f.squawk === '7500')) {
+              const pulse = (Math.sin(nowMs / 240) + 1) / 2;
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, 12 + pulse * 14, 0, Math.PI * 2);
+              ctx.strokeStyle = `rgba(244, 63, 94, ${0.85 - pulse * 0.5})`;
+              ctx.lineWidth = 2.2;
+              ctx.stroke();
+              ctx.font = '700 9px "JetBrains Mono", monospace';
+              ctx.fillStyle = '#fda4af';
+              ctx.fillText(`SQ ${f.squawk}`, pt.x + planeSz + 6, pt.y - 9);
+            }
           }
+        }
+
+        // Emergency Alerts standalone highlight if Flights layer is unchecked
+        if (!st.layers.flights && st.layers.alerts) {
+          for (const f of st.flights) {
+            if (f.squawk !== '7700' && f.squawk !== '7600' && f.squawk !== '7500') continue;
+            const pos = projectFlightPosition(f, nowMs);
+            const pt = map.latLngToContainerPoint([pos.lat, pos.lon]);
+            if (pt.x < -40 || pt.x > w + 40 || pt.y < -40 || pt.y > h + 40) continue;
+            const pulse = (Math.sin(nowMs / 240) + 1) / 2;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 10 + pulse * 16, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(244, 63, 94, ${0.9 - pulse * 0.55})`;
+            ctx.lineWidth = 2.4;
+            ctx.stroke();
+            drawPlaneGlyph(ctx, pt.x, pt.y, f.heading || 0, size + 2, '#f43f5e', true);
+            ctx.font = '700 9.5px "JetBrains Mono", monospace';
+            ctx.fillStyle = '#fecdd3';
+            ctx.fillText(`${f.flightNumber || f.callsign} · SQ ${f.squawk}`, pt.x + 14, pt.y + 3);
+            hitTargets.push({ x: pt.x, y: pt.y, kind: 'flight', item: f });
+          }
+        }
+
+        // Space layer: Live ISS + orbital trail
+        if (st.layers.space && Array.isArray(st.satellites) && st.satellites.length > 0) {
+          ctx.save();
+          for (const sat of st.satellites) {
+            if (Array.isArray(sat.trail) && sat.trail.length >= 2) {
+              ctx.beginPath();
+              let started = false;
+              let prevX = 0;
+              for (const [la, lo] of sat.trail) {
+                const sp = map.latLngToContainerPoint([la, lo]);
+                if (!started || Math.abs(sp.x - prevX) > w * 0.65) {
+                  ctx.moveTo(sp.x, sp.y);
+                  started = true;
+                } else {
+                  ctx.lineTo(sp.x, sp.y);
+                }
+                prevX = sp.x;
+              }
+              ctx.setLineDash([4, 4]);
+              ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+              ctx.lineWidth = 1.6;
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
+            const pt = map.latLngToContainerPoint([sat.lat, sat.lon]);
+            const pulse = (Math.sin(nowMs / 450) + 1) / 2;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 12 + pulse * 10, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(56, 189, 248, ${0.7 - pulse * 0.45})`;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            ctx.fillStyle = '#e0f2fe';
+            ctx.strokeStyle = '#0284c7';
+            ctx.lineWidth = 1.8;
+            ctx.fillRect(pt.x - 5, pt.y - 5, 10, 10);
+            ctx.strokeRect(pt.x - 5, pt.y - 5, 10, 10);
+            ctx.font = '700 10px "JetBrains Mono", monospace';
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+            const lbl = `${sat.name} · ${sat.altitudeKm}km`;
+            const tw = ctx.measureText(lbl).width;
+            ctx.fillRect(pt.x + 9, pt.y - 9, tw + 6, 13);
+            ctx.fillStyle = '#7dd3fc';
+            ctx.fillText(lbl, pt.x + 12, pt.y + 1);
+            hitTargets.push({ x: pt.x, y: pt.y, kind: 'satellite', item: sat });
+          }
+          ctx.restore();
         }
 
         hitTargetsRef.current = hitTargets;
@@ -629,6 +762,21 @@ export default function MapRadar2D({
               </div>
               <div style={{ fontSize: 10, color: '#cbd5e1', marginTop: 3 }}>
                 {(hovered.item.famousFor || []).slice(0, 3).join(' · ')}
+              </div>
+            </>
+          )}
+          {hovered.kind === 'satellite' && (
+            <>
+              <div className="radar-tooltip-top">
+                <span className="mono bold" style={{ color: '#7dd3fc' }}>🛰 {hovered.item.name}</span>
+                <span style={{ color: '#94a3b8', fontSize: 10 }}>NORAD {hovered.item.noradId}</span>
+              </div>
+              <div className="radar-tooltip-meta mono">
+                <span>Alt: {hovered.item.altitudeKm} km</span>
+                <span>{hovered.item.velocityKmh.toLocaleString()} km/h</span>
+              </div>
+              <div className="radar-tooltip-route mono">
+                {hovered.item.lat.toFixed(2)}°, {hovered.item.lon.toFixed(2)}° · {hovered.item.visibility}
               </div>
             </>
           )}

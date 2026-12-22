@@ -18,6 +18,9 @@ import {
   Satellite,
   Shield,
   MapPin,
+  CloudRain,
+  Siren,
+  Orbit,
 } from 'lucide-react';
 import GlobeRadar3D from './components/GlobeRadar3D.jsx';
 import MapRadar2D from './components/MapRadar2D.jsx';
@@ -79,9 +82,18 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Top domain tab + interactive layer checkboxes
-  const [activeTab, setActiveTab] = useState('all'); // all | flights | vessels | rail
-  const [layers, setLayers] = useState({ flights: true, vessels: true, rail: true });
+  // Top header interactive layer checkboxes — ONLY Flights checked by default
+  const [activeTab, setActiveTab] = useState('flights');
+  const [layers, setLayers] = useState({
+    flights: true,
+    vessels: false,
+    rail: false,
+    weather: false,
+    alerts: false,
+    space: false,
+  });
+  const [weatherRadarUrl, setWeatherRadarUrl] = useState(null);
+  const [satellites, setSatellites] = useState([]);
 
   // 4 viewpoints: 'globe' | 'dark' | 'atlas' | 'satellite'
   const [viewOption, setViewOption] = useState('globe');
@@ -111,26 +123,65 @@ export default function App() {
 
   const vpTimerRef = useRef(null);
 
-  const handleTabChange = (tabId) => {
-    setActiveTab(tabId);
-    if (tabId === 'all') setLayers({ flights: true, vessels: true, rail: true });
-    else if (tabId === 'flights') setLayers({ flights: true, vessels: false, rail: false });
-    else if (tabId === 'vessels') setLayers({ flights: false, vessels: true, rail: false });
-    else if (tabId === 'rail') setLayers({ flights: false, vessels: false, rail: true });
+  const allLayersOn = Object.values(layers).every(Boolean);
+
+  const handleToggleAllLayers = () => {
+    if (allLayersOn) {
+      setLayers({ flights: false, vessels: false, rail: false, weather: false, alerts: false, space: false });
+      setActiveTab('flights');
+    } else {
+      setLayers({ flights: true, vessels: true, rail: true, weather: true, alerts: true, space: true });
+      setActiveTab('all');
+    }
   };
 
   const toggleLayer = (key) => {
     setLayers((prev) => {
       const next = { ...prev, [key]: !prev[key] };
-      const count = Number(next.flights) + Number(next.vessels) + Number(next.rail);
-      if (count === 3) setActiveTab('all');
-      else if (next.flights && count === 1) setActiveTab('flights');
-      else if (next.vessels && count === 1) setActiveTab('vessels');
-      else if (next.rail && count === 1) setActiveTab('rail');
+      const domainCount = Number(next.flights) + Number(next.vessels) + Number(next.rail);
+      if (domainCount === 1 && next.flights) setActiveTab('flights');
+      else if (domainCount === 1 && next.vessels) setActiveTab('vessels');
+      else if (domainCount === 1 && next.rail) setActiveTab('rail');
       else setActiveTab('all');
       return next;
     });
   };
+
+  // Lazy-fetch RainViewer radar tile URL only when Weather checkbox is checked
+  useEffect(() => {
+    if (!layers.weather) return;
+    let active = true;
+    const loadWeather = async () => {
+      try {
+        const res = await fetch('/api/weather');
+        if (res.ok && active) {
+          const data = await res.json();
+          if (data?.tileUrl) setWeatherRadarUrl(data.tileUrl);
+        }
+      } catch {}
+    };
+    loadWeather();
+    const t = setInterval(loadWeather, 5 * 60_000);
+    return () => { active = false; clearInterval(t); };
+  }, [layers.weather]);
+
+  // Lazy-fetch live ISS telemetry only when Space checkbox is checked
+  useEffect(() => {
+    if (!layers.space) return;
+    let active = true;
+    const loadSpace = async () => {
+      try {
+        const res = await fetch('/api/space');
+        if (res.ok && active) {
+          const data = await res.json();
+          if (Array.isArray(data?.satellites)) setSatellites(data.satellites);
+        }
+      } catch {}
+    };
+    loadSpace();
+    const t = setInterval(loadSpace, 10_000);
+    return () => { active = false; clearInterval(t); };
+  }, [layers.space]);
 
   const mergeViewportFlights = useCallback((incoming) => {
     if (!Array.isArray(incoming) || incoming.length === 0) return;
@@ -538,7 +589,7 @@ export default function App() {
           <div className="brand-logo"><Radar size={18} /></div>
           <div>
             <div className="brand-title">World Radar</div>
-            <div className="brand-sub">Air · Sea · Rail</div>
+            <div className="brand-sub">Air · Sea · Rail · Space</div>
           </div>
           <span className={`source-pill mono ${sourceClass}`} title={sourceNote || 'Live telemetry'}>
             <span className="pulse-dot" />
@@ -546,28 +597,47 @@ export default function App() {
           </span>
         </div>
 
-        {/* Top Domain Tabs: All | Flights | Ships & Navy | Rail & Metros */}
-        <nav className="top-tabs">
-          {TOP_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const count =
-              tab.id === 'all'
-                ? filteredFlights.length + filteredVessels.length + filteredTrains.length
-                : tab.id === 'flights'
-                  ? filteredFlights.length
-                  : tab.id === 'vessels'
-                    ? filteredVessels.length
-                    : filteredTrains.length;
+        {/* Top Header Layer Checkboxes (ONLY Flights checked by default; add/remove any layer individually) */}
+        <nav className="top-tabs" aria-label="Map layers">
+          <button
+            className={`top-tab ${allLayersOn ? 'active' : ''}`}
+            onClick={handleToggleAllLayers}
+            title={allLayersOn ? 'Uncheck all layers' : 'Enable all layers'}
+          >
+            <Layers size={13} />
+            <span>All</span>
+          </button>
+          {[
+            { key: 'flights', label: 'Flights', icon: Plane, count: filteredFlights.length, title: 'Live global aircraft' },
+            { key: 'vessels', label: 'Ships', icon: Ship, count: filteredVessels.length, title: 'Commercial vessels & naval fleet' },
+            { key: 'rail', label: 'Rail', icon: TrainFront, count: filteredTrains.length, title: 'Global rail & metro networks' },
+            { key: 'weather', label: 'Weather', icon: CloudRain, count: null, title: 'Live RainViewer precipitation radar (2D maps)' },
+            {
+              key: 'alerts',
+              label: 'Alerts',
+              icon: Siren,
+              count: flights.filter((f) => f.squawk === '7700' || f.squawk === '7600' || f.squawk === '7500').length,
+              title: 'Emergency squawks (7700/7600/7500) & METAR weather',
+            },
+            { key: 'space', label: 'Space', icon: Orbit, count: satellites.length || 1, title: 'Day/Night terminator & live ISS tracker' },
+          ].map((item) => {
+            const Icon = item.icon;
+            const checked = Boolean(layers[item.key]);
             return (
-              <button
-                key={tab.id}
-                className={`top-tab ${activeTab === tab.id ? 'active' : ''}`}
-                onClick={() => handleTabChange(tab.id)}
+              <label
+                key={item.key}
+                className={`top-tab top-tab-check ${checked ? 'active' : ''} ${item.key === 'alerts' && item.count > 0 ? 'alert-hot' : ''}`}
+                title={item.title}
               >
-                <Icon size={14} />
-                <span>{tab.label}</span>
-                <span className="tab-count mono">{count}</span>
-              </button>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleLayer(item.key)}
+                />
+                <Icon size={13} />
+                <span>{item.label}</span>
+                {item.count !== null && <span className="tab-count mono">{item.count}</span>}
+              </label>
             );
           })}
         </nav>
@@ -698,6 +768,7 @@ export default function App() {
             shippingLanes={shippingLanes}
             railCorridors={railCorridors}
             trains={filteredTrains}
+            satellites={satellites}
             layers={layers}
             showCities={showCities}
             showFlags={showFlags}
@@ -724,6 +795,8 @@ export default function App() {
             shippingLanes={shippingLanes}
             railCorridors={railCorridors}
             trains={filteredTrains}
+            satellites={satellites}
+            weatherRadarUrl={weatherRadarUrl}
             layers={layers}
             showCities={showCities}
             showFlags={showFlags}

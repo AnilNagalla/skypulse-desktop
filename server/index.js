@@ -16,6 +16,7 @@ import {
 } from './flightSources.js';
 import { getGlobalVessels, SHIPPING_LANES } from './maritimeDb.js';
 import { getGlobalRailData } from './railDb.js';
+import { getWeatherRadarMeta, getSpaceData, getAirportMetar } from './spaceWeather.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -189,6 +190,19 @@ app.get('/api/sources', (_req, res) => {
     providerHealth: snap.providerHealth || {},
     ts: Date.now(),
   });
+});
+
+app.get('/api/weather', async (_req, res) => {
+  res.json(await getWeatherRadarMeta());
+});
+
+app.get('/api/space', async (_req, res) => {
+  res.json(await getSpaceData());
+});
+
+app.get('/api/metar/:icao', async (req, res) => {
+  const metar = await getAirportMetar(req.params.icao);
+  res.json({ ok: Boolean(metar), metar });
 });
 
 // Serve built React UI in production / Electron packaged mode
