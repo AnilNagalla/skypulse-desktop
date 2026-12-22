@@ -256,6 +256,7 @@ export default function MapRadar2D({
       map.removeLayer(routeLayerRef.current);
       routeLayerRef.current = null;
     }
+    if (!layers.flights) return;
     const hasTrack = Array.isArray(selectedRoute?.trackPoints) && selectedRoute.trackPoints.length >= 2;
     const hasEndpoints = selectedRoute?.origin?.lat != null && selectedRoute?.dest?.lat != null;
     if (!hasTrack && !hasEndpoints) return;
@@ -306,7 +307,7 @@ export default function MapRadar2D({
     const group = L.layerGroup(layersList);
     group.addTo(map);
     routeLayerRef.current = group;
-  }, [selectedRoute, selectedFlight, resolvedRoutes]);
+  }, [selectedRoute, selectedFlight, resolvedRoutes, layers.flights]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

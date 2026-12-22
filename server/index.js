@@ -252,6 +252,18 @@ function buildSnapshotPayload(data) {
   };
 }
 
+let pollingEnabled = true;
+
+app.post('/api/polling', (req, res) => {
+  const next = Boolean(req.body?.enabled);
+  const resumed = !pollingEnabled && next;
+  pollingEnabled = next;
+  if (resumed) {
+    runRegionalHubLane(1).then(() => broadcastCurrentSnapshot()).catch(() => {});
+  }
+  res.json({ ok: true, pollingEnabled });
+});
+
 function broadcastCurrentSnapshot() {
   const snap = getCurrentFusedSnapshot();
   lastGlobalSnapshot = snap;
@@ -274,27 +286,32 @@ async function startCollectorJobs() {
 
   // 2. Run global unfiltered /mil, /ladd, /pia sweeps staggered slightly after commercial baseline
   setTimeout(() => {
+    if (!pollingEnabled) return;
     runGlobalSpecialLane().then(() => broadcastCurrentSnapshot()).catch(() => {});
   }, 4_000);
 
   // Lane 1: OpenSky global baseline (every 75s, independent backoff if unreachable or 429)
   setInterval(() => {
+    if (!pollingEnabled) return;
     runOpenSkyLane().catch(() => {});
   }, 75_000);
 
   // Lane 2: Unfiltered global /v2/mil, /v2/ladd, /v2/pia sweeps (every 4 min to respect adsb.lol 500/day free quota)
   setInterval(() => {
+    if (!pollingEnabled) return;
     runGlobalSpecialLane().catch(() => {});
   }, 240_000);
 
   // Lane 3: Continuous rotating commercial/cargo/private sweep across 50 global hubs via adsb.fi v3
   // 1 hub every 2.2s = ~0.45 req/sec (well below adsb.fi's 1 req/sec limit); full world sweep every ~110s!
   setInterval(() => {
+    if (!pollingEnabled) return;
     runRegionalHubLane(1).catch(() => {});
   }, 2_200);
 
   // Lane 4: Push freshly accumulated & deduplicated snapshot to all connected UI windows (every 25s so UI stays responsive)
   setInterval(() => {
+    if (!pollingEnabled) return;
     broadcastCurrentSnapshot();
   }, 25_000);
 }

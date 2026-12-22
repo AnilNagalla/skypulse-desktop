@@ -124,11 +124,49 @@ export default function App() {
 
   const vpTimerRef = useRef(null);
 
+  // Focus-aware polling: pauses live background refreshes when tab/window is unfocused unless Always On is checked
+  const [alwaysOn, setAlwaysOn] = useState(false);
+  const [isAppFocused, setIsAppFocused] = useState(
+    () => (typeof document !== 'undefined' ? !document.hidden && (typeof document.hasFocus === 'function' ? document.hasFocus() : true) : true),
+  );
+  const shouldPoll = alwaysOn || isAppFocused;
+
+  useEffect(() => {
+    const updateFocus = () => {
+      const visible = !document.hidden;
+      const focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+      setIsAppFocused(visible && focused);
+    };
+    document.addEventListener('visibilitychange', updateFocus);
+    window.addEventListener('focus', updateFocus);
+    window.addEventListener('blur', updateFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', updateFocus);
+      window.removeEventListener('focus', updateFocus);
+      window.removeEventListener('blur', updateFocus);
+    };
+  }, []);
+
+  useEffect(() => {
+    fetch('/api/polling', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: shouldPoll }),
+    }).catch(() => {});
+  }, [shouldPoll]);
+
+  const clearSelectedFlight = () => {
+    setSelectedFlight(null);
+    setSelectedDetails(null);
+    setFollowSelected(false);
+  };
+
   const allLayersOn = Object.values(layers).every(Boolean);
 
   const handleToggleAllLayers = () => {
     if (allLayersOn) {
       setLayers({ flights: false, vessels: false, rail: false, weather: false, alerts: false, space: false });
+      clearSelectedFlight();
       setActiveTab('flights');
     } else {
       setLayers({ flights: true, vessels: true, rail: true, weather: true, alerts: true, space: true });
@@ -139,6 +177,9 @@ export default function App() {
   const toggleLayer = (key) => {
     setLayers((prev) => {
       const next = { ...prev, [key]: !prev[key] };
+      if (key === 'flights' && !next.flights) {
+        clearSelectedFlight();
+      }
       const domainCount = Number(next.flights) + Number(next.vessels) + Number(next.rail);
       if (domainCount === 1 && next.flights) setActiveTab('flights');
       else if (domainCount === 1 && next.vessels) setActiveTab('vessels');
@@ -148,9 +189,9 @@ export default function App() {
     });
   };
 
-  // Lazy-fetch RainViewer radar tile URL only when Weather checkbox is checked
+  // Lazy-fetch RainViewer radar tile URL only when Weather checkbox is checked AND polling is active
   useEffect(() => {
-    if (!layers.weather) return;
+    if (!layers.weather || !shouldPoll) return;
     let active = true;
     const loadWeather = async () => {
       try {
@@ -164,11 +205,11 @@ export default function App() {
     loadWeather();
     const t = setInterval(loadWeather, 5 * 60_000);
     return () => { active = false; clearInterval(t); };
-  }, [layers.weather]);
+  }, [layers.weather, shouldPoll]);
 
-  // Lazy-fetch live ISS telemetry only when Space checkbox is checked
+  // Lazy-fetch live ISS telemetry only when Space checkbox is checked AND polling is active
   useEffect(() => {
-    if (!layers.space) return;
+    if (!layers.space || !shouldPoll) return;
     let active = true;
     const loadSpace = async () => {
       try {
@@ -182,7 +223,7 @@ export default function App() {
     loadSpace();
     const t = setInterval(loadSpace, 10_000);
     return () => { active = false; clearInterval(t); };
-  }, [layers.space]);
+  }, [layers.space, shouldPoll]);
 
   const mergeViewportFlights = useCallback((incoming) => {
     if (!Array.isArray(incoming) || incoming.length === 0) return;
@@ -418,6 +459,7 @@ export default function App() {
   }), [trains, q, regionFilter, countryFilter, ownershipFilter, statusFilter]);
 
   const activeRoute = useMemo(() => {
+    if (!layers.flights) return null;
     const tp = selectedDetails?.trackPoints?.length >= 2
       ? selectedDetails.trackPoints
       : selectedFlight?.icao24
@@ -641,6 +683,17 @@ export default function App() {
               </label>
             );
           })}
+          <label
+            className={`top-tab top-tab-check ${alwaysOn ? 'active' : ''}`}
+            title="Keep live polling active even when this window/tab is unfocused (unchecked = pause refreshes while unfocused to save API & bandwidth)"
+          >
+            <input
+              type="checkbox"
+              checked={alwaysOn}
+              onChange={(e) => setAlwaysOn(e.target.checked)}
+            />
+            <span>Always On</span>
+          </label>
         </nav>
 
         <div className="topbar-actions">

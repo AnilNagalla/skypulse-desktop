@@ -395,7 +395,7 @@ export default function GlobeRadar3D({
       }
 
       // 3. Selected flight path (exact flown coordinates + dashed origin lead-in & forward trajectory)
-      if (st.selectedRoute) {
+      if (st.layers.flights && st.selectedRoute) {
         const hasTrack = Array.isArray(st.selectedRoute.trackPoints) && st.selectedRoute.trackPoints.length >= 2;
         const hasEndpoints = st.selectedRoute.origin?.lat != null && st.selectedRoute.dest?.lat != null;
         if (hasTrack || hasEndpoints) {
