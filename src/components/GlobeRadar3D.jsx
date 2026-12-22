@@ -24,6 +24,9 @@ export default function GlobeRadar3D({
   trains = [],
   layers = { flights: true, vessels: false, rail: false },
   showCities = true,
+  showFlags = false,
+  showFlightTracks = false,
+  resolvedRoutes = {},
   selectedFlight = null,
   selectedEntity = null,
   selectedCity = null,
@@ -52,6 +55,9 @@ export default function GlobeRadar3D({
     trains,
     layers,
     showCities,
+    showFlags,
+    showFlightTracks,
+    resolvedRoutes,
     selectedFlight,
     selectedEntity,
     selectedCity,
@@ -74,6 +80,9 @@ export default function GlobeRadar3D({
       trains,
       layers,
       showCities,
+      showFlags,
+      showFlightTracks,
+      resolvedRoutes,
       selectedFlight,
       selectedEntity,
       selectedCity,
@@ -82,7 +91,7 @@ export default function GlobeRadar3D({
       showLabels,
       followSelected,
     };
-  }, [flights, vessels, shippingLanes, railCorridors, trains, layers, showCities, selectedFlight, selectedEntity, selectedCity, selectedRoute, autoRotate, showLabels, followSelected]);
+  }, [flights, vessels, shippingLanes, railCorridors, trains, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, selectedRoute, autoRotate, showLabels, followSelected]);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -359,6 +368,68 @@ export default function GlobeRadar3D({
         }
       }
 
+      // 5b. Optional Flight Tracks (full great-circle origin → destination arcs + heading trajectories)
+      if (st.layers.flights && st.showFlightTracks) {
+        ctx.save();
+        for (let i = 0; i < st.flights.length; i++) {
+          const f = st.flights[i];
+          const route = (f.origin && f.dest) ? f : st.resolvedRoutes?.[f.icao24];
+          if (route?.origin?.lat != null && route?.dest?.lat != null) {
+            ctx.beginPath();
+            path({
+              type: 'LineString',
+              coordinates: [
+                [route.origin.lon, route.origin.lat],
+                [route.dest.lon, route.dest.lat],
+              ],
+            });
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = f.icao24 === st.selectedFlight?.icao24 ? 'rgba(56, 189, 248, 0.92)' : 'rgba(56, 189, 248, 0.28)';
+            ctx.lineWidth = f.icao24 === st.selectedFlight?.icao24 ? 2 : 0.95;
+            ctx.stroke();
+
+            // Origin / destination dots if visible
+            const od = geoDistance([route.origin.lon, route.origin.lat], centerLonLat);
+            if (od <= Math.PI / 2 - 0.015) {
+              const oxy = projection([route.origin.lon, route.origin.lat]);
+              if (oxy) {
+                ctx.setLineDash([]);
+                ctx.fillStyle = 'rgba(52, 211, 153, 0.72)';
+                ctx.beginPath(); ctx.arc(oxy[0], oxy[1], 2.2, 0, Math.PI * 2); ctx.fill();
+              }
+            }
+            const dd = geoDistance([route.dest.lon, route.dest.lat], centerLonLat);
+            if (dd <= Math.PI / 2 - 0.015) {
+              const dxy = projection([route.dest.lon, route.dest.lat]);
+              if (dxy) {
+                ctx.setLineDash([]);
+                ctx.fillStyle = 'rgba(251, 191, 36, 0.78)';
+                ctx.beginPath(); ctx.arc(dxy[0], dxy[1], 2.2, 0, Math.PI * 2); ctx.fill();
+              }
+            }
+          } else if (!f.onGround) {
+            const pos = projectFlightPosition(f, nowMs);
+            const d = geoDistance([pos.lon, pos.lat], centerLonLat);
+            if (d > Math.PI / 2 - 0.015) continue;
+            const xy = projection([pos.lon, pos.lat]);
+            if (!xy) continue;
+            const ahead = projectFlightPosition({ ...f, lat: pos.lat, lon: pos.lon, updatedAt: nowMs - 8000, speedKts: Math.max(400, f.speedKts || 400) }, nowMs);
+            const xyAhead = projection([ahead.lon, ahead.lat]);
+            if (!xyAhead) continue;
+            const ang = Math.atan2(xyAhead[1] - xy[1], xyAhead[0] - xy[0]);
+            const trackLen = Math.min(70, 18 + zoomScale * 10);
+            ctx.setLineDash([2.5, 3.5]);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+            ctx.lineWidth = 0.85;
+            ctx.beginPath();
+            ctx.moveTo(xy[0] - Math.cos(ang) * trackLen * 0.4, xy[1] - Math.sin(ang) * trackLen * 0.4);
+            ctx.lineTo(xy[0] + Math.cos(ang) * trackLen, xy[1] + Math.sin(ang) * trackLen);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
       // 6. Flights
       if (st.layers.flights) {
         const selId = st.selectedFlight?.icao24;
@@ -372,7 +443,7 @@ export default function GlobeRadar3D({
 
           const isSel = selId && f.icao24 === selId;
           const color = altitudeColor(f.altitudeFt, f.isMilitary, isSel);
-          const size = isSel ? 9.5 : Math.max(4.5, Math.min(7.5, 5.2 * zoomScale));
+          const size = isSel ? 9.5 : Math.max(4.5, Math.min(9.5, 5.2 * Math.min(zoomScale, 2.2)));
 
           const ahead = projectFlightPosition({ ...f, lat: pos.lat, lon: pos.lon, updatedAt: nowMs - 8000, speedKts: Math.max(400, f.speedKts || 400) }, nowMs);
           const xyAhead = projection([ahead.lon, ahead.lat]);
@@ -382,7 +453,7 @@ export default function GlobeRadar3D({
 
           if (!f.onGround) {
             const rad = ((screenAngleDeg - 90) * Math.PI) / 180;
-            const tailLen = isSel ? 22 : Math.min(14, 7 * zoomScale);
+            const tailLen = isSel ? 22 : Math.min(18, 7 * Math.min(zoomScale, 2.5));
             ctx.beginPath();
             ctx.moveTo(xy[0], xy[1]);
             ctx.lineTo(xy[0] - Math.cos(rad) * tailLen, xy[1] - Math.sin(rad) * tailLen);
@@ -401,19 +472,30 @@ export default function GlobeRadar3D({
           }
           hitTargets.push({ x: xy[0], y: xy[1], kind: 'flight', item: f });
 
-          if (st.showLabels && (isSel || zoomScale >= 1.2 || i % 4 === 0)) {
+          const wantLabel = st.showLabels && (isSel || zoomScale >= 1.2 || i % 4 === 0);
+          const wantFlagOnly = !wantLabel && st.showFlags && f.flag;
+          if (wantLabel) {
             const lx = xy[0] + size + 5;
             const ly = xy[1] + 3;
-            const collides = !isSel && placedLabels.some((b) => Math.abs(b.x - lx) < 56 && Math.abs(b.y - ly) < 14);
-            if (!collides && (isSel || placedLabels.length < (zoomScale > 1.8 ? 110 : 52))) {
+            const collides = !isSel && placedLabels.some((b) => Math.abs(b.x - lx) < (st.showFlags ? 72 : 56) && Math.abs(b.y - ly) < 14);
+            if (!collides && (isSel || placedLabels.length < (zoomScale > 1.8 ? 130 : 52))) {
               placedLabels.push({ x: lx, y: ly });
               ctx.font = isSel ? '700 10.5px "JetBrains Mono", monospace' : '600 9.5px "JetBrains Mono", monospace';
-              const labelText = f.flightNumber || f.callsign;
+              const baseText = f.flightNumber || f.callsign;
+              const labelText = st.showFlags && f.flag ? `${f.flag} ${baseText}` : baseText;
               const tw = ctx.measureText(labelText).width;
               ctx.fillStyle = isSel ? 'rgba(15, 23, 42, 0.92)' : 'rgba(5, 10, 20, 0.65)';
               ctx.fillRect(lx - 2, ly - 9, tw + 5, 12);
               ctx.fillStyle = isSel ? '#fff' : '#e2e8f0';
               ctx.fillText(labelText, lx + 1, ly);
+            }
+          } else if (wantFlagOnly) {
+            const lx = xy[0] + size + 4;
+            const ly = xy[1] + 4;
+            if (isSel || !placedLabels.some((b) => Math.abs(b.x - lx) < 22 && Math.abs(b.y - ly) < 15)) {
+              placedLabels.push({ x: lx, y: ly });
+              ctx.font = '11px sans-serif';
+              ctx.fillText(f.flag, lx, ly);
             }
           }
         }
@@ -501,8 +583,8 @@ export default function GlobeRadar3D({
 
   const handleWheel = (e) => {
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    scaleFactorRef.current = Math.max(0.75, Math.min(4.8, scaleFactorRef.current * factor));
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    scaleFactorRef.current = Math.max(0.75, Math.min(20.0, scaleFactorRef.current * factor));
   };
 
   return (

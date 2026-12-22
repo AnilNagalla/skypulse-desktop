@@ -20,11 +20,13 @@ const TILE_LAYERS = {
       'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
       'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
     ],
+    maxNativeZoom: 16,
     attribution: '&copy; Esri, HERE, Garmin, OpenStreetMap',
   },
   atlas: {
     label: 'Regular',
     urls: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+    maxNativeZoom: 18,
     attribution: '&copy; OpenStreetMap contributors',
   },
   satellite: {
@@ -33,6 +35,7 @@ const TILE_LAYERS = {
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
     ],
+    maxNativeZoom: 18,
     attribution: '&copy; Esri World Imagery',
   },
 };
@@ -45,6 +48,9 @@ export default function MapRadar2D({
   trains = [],
   layers = { flights: true, vessels: false, rail: false },
   showCities = true,
+  showFlags = false,
+  showFlightTracks = false,
+  resolvedRoutes = {},
   selectedFlight = null,
   selectedEntity = null,
   selectedCity = null,
@@ -66,15 +72,15 @@ export default function MapRadar2D({
   const routeLayerRef = useRef(null);
   const infraLayerRef = useRef(null);
 
-  const stateRef = useRef({ flights, vessels, trains, layers, showCities, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels });
+  const stateRef = useRef({ flights, vessels, trains, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels });
   const hitTargetsRef = useRef([]);
 
   const [hovered, setHovered] = useState(null);
   const [cursorPos, setCursorPos] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
-    stateRef.current = { flights, vessels, trains, layers, showCities, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels };
-  }, [flights, vessels, trains, layers, showCities, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels]);
+    stateRef.current = { flights, vessels, trains, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels };
+  }, [flights, vessels, trains, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, followSelected, showLabels]);
 
   useEffect(() => {
     if (!mapElRef.current || mapRef.current) return;
@@ -82,7 +88,7 @@ export default function MapRadar2D({
       center: [26, 12],
       zoom: 2,
       minZoom: 2,
-      maxZoom: 13,
+      maxZoom: 18,
       zoomControl: false,
       worldCopyJump: true,
       preferCanvas: true,
@@ -112,7 +118,15 @@ export default function MapRadar2D({
     if (!map) return;
     if (tileGroupRef.current) map.removeLayer(tileGroupRef.current);
     const cfg = TILE_LAYERS[mapStyle] || TILE_LAYERS.dark;
-    const group = L.layerGroup(cfg.urls.map((u) => L.tileLayer(u, { attribution: cfg.attribution, maxZoom: 18 })));
+    const group = L.layerGroup(
+      cfg.urls.map((u) =>
+        L.tileLayer(u, {
+          attribution: cfg.attribution,
+          maxNativeZoom: cfg.maxNativeZoom || 18,
+          maxZoom: 18,
+        }),
+      ),
+    );
     group.addTo(map);
     tileGroupRef.current = group;
   }, [mapStyle]);
@@ -308,9 +322,65 @@ export default function MapRadar2D({
           }
         }
 
+        // Optional Flight Tracks (full origin → destination arcs + projected heading vectors)
+        if (st.layers.flights && st.showFlightTracks) {
+          ctx.save();
+          for (let i = 0; i < st.flights.length; i++) {
+            const f = st.flights[i];
+            const route = (f.origin && f.dest) ? f : st.resolvedRoutes?.[f.icao24];
+            if (route?.origin?.lat != null && route?.dest?.lat != null) {
+              const pts = buildArcPoints(route.origin, route.dest, 40);
+              if (pts.length > 1) {
+                ctx.beginPath();
+                let started = false;
+                let prevX = 0;
+                for (let p = 0; p < pts.length; p++) {
+                  const sp = map.latLngToContainerPoint([pts[p][0], pts[p][1]]);
+                  if (!started || Math.abs(sp.x - prevX) > w * 0.65) {
+                    ctx.moveTo(sp.x, sp.y);
+                    started = true;
+                  } else {
+                    ctx.lineTo(sp.x, sp.y);
+                  }
+                  prevX = sp.x;
+                }
+                ctx.strokeStyle = f.icao24 === st.selectedFlight?.icao24 ? 'rgba(56,189,248,0.9)' : 'rgba(56,189,248,0.28)';
+                ctx.lineWidth = f.icao24 === st.selectedFlight?.icao24 ? 2.1 : 1.05;
+                ctx.setLineDash([4, 4]);
+                ctx.stroke();
+
+                // Small origin & destination dots
+                const op = map.latLngToContainerPoint([route.origin.lat, route.origin.lon]);
+                const dp = map.latLngToContainerPoint([route.dest.lat, route.dest.lon]);
+                ctx.setLineDash([]);
+                ctx.fillStyle = 'rgba(52,211,153,0.7)';
+                ctx.beginPath(); ctx.arc(op.x, op.y, 2.3, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = 'rgba(251,191,36,0.75)';
+                ctx.beginPath(); ctx.arc(dp.x, dp.y, 2.3, 0, Math.PI * 2); ctx.fill();
+              }
+            } else if (!f.onGround) {
+              const pos = projectFlightPosition(f, nowMs);
+              const pt = map.latLngToContainerPoint([pos.lat, pos.lon]);
+              if (pt.x >= -60 && pt.x <= w + 60 && pt.y >= -60 && pt.y <= h + 60) {
+                const rad = (((f.heading || 0) - 90) * Math.PI) / 180;
+                const trackLen = Math.min(130, 26 + zoom * 9);
+                ctx.setLineDash([3, 4]);
+                ctx.strokeStyle = 'rgba(148,163,184,0.28)';
+                ctx.lineWidth = 0.9;
+                ctx.beginPath();
+                ctx.moveTo(pt.x - Math.cos(rad) * trackLen * 0.45, pt.y - Math.sin(rad) * trackLen * 0.45);
+                ctx.lineTo(pt.x + Math.cos(rad) * trackLen, pt.y + Math.sin(rad) * trackLen);
+                ctx.stroke();
+              }
+            }
+          }
+          ctx.restore();
+        }
+
         // Flights
         if (st.layers.flights) {
           const selId = st.selectedFlight?.icao24;
+          const planeSz = zoom >= 14 ? Math.min(14, size + 4) : size;
           for (let i = 0; i < st.flights.length; i++) {
             const f = st.flights[i];
             const pos = projectFlightPosition(f, nowMs);
@@ -321,7 +391,7 @@ export default function MapRadar2D({
 
             if (!f.onGround) {
               const rad = (((f.heading || 0) - 90) * Math.PI) / 180;
-              const tailLen = isSel ? 26 : Math.min(18, 6 + zoom * 1.4);
+              const tailLen = isSel ? 26 : Math.min(22, 6 + zoom * 1.4);
               ctx.beginPath();
               ctx.moveTo(pt.x, pt.y);
               ctx.lineTo(pt.x - Math.cos(rad) * tailLen, pt.y - Math.sin(rad) * tailLen);
@@ -330,7 +400,7 @@ export default function MapRadar2D({
               ctx.stroke();
             }
 
-            drawPlaneGlyph(ctx, pt.x, pt.y, f.heading || 0, isSel ? size + 3 : size, color, isSel);
+            drawPlaneGlyph(ctx, pt.x, pt.y, f.heading || 0, isSel ? planeSz + 3 : planeSz, color, isSel);
             if (isSel) {
               ctx.beginPath();
               ctx.arc(pt.x, pt.y, 16, 0, Math.PI * 2);
@@ -340,19 +410,30 @@ export default function MapRadar2D({
             }
             hitTargets.push({ x: pt.x, y: pt.y, kind: 'flight', item: f });
 
-            if (st.showLabels && (isSel || zoom >= 4 || i % 3 === 0)) {
-              const lx = pt.x + size + 6;
+            const wantLabel = st.showLabels && (isSel || zoom >= 4 || i % 3 === 0);
+            const wantFlagOnly = !wantLabel && st.showFlags && f.flag;
+            if (wantLabel) {
+              const lx = pt.x + planeSz + 6;
               const ly = pt.y + 3;
-              const collides = !isSel && placedLabels.some((b) => Math.abs(b.x - lx) < 58 && Math.abs(b.y - ly) < 15);
-              if (!collides && (isSel || placedLabels.length < (zoom >= 6 ? 120 : 60))) {
+              const collides = !isSel && placedLabels.some((b) => Math.abs(b.x - lx) < (st.showFlags ? 74 : 58) && Math.abs(b.y - ly) < 15);
+              if (!collides && (isSel || placedLabels.length < (zoom >= 6 ? 140 : 60))) {
                 placedLabels.push({ x: lx, y: ly });
-                const text = f.flightNumber || f.callsign;
+                const baseText = f.flightNumber || f.callsign;
+                const text = st.showFlags && f.flag ? `${f.flag} ${baseText}` : baseText;
                 ctx.font = isSel ? '700 10.5px "JetBrains Mono", monospace' : '600 9.5px "JetBrains Mono", monospace';
                 const tw = ctx.measureText(text).width;
                 ctx.fillStyle = isSel ? 'rgba(15, 23, 42, 0.94)' : 'rgba(5, 10, 20, 0.72)';
                 ctx.fillRect(lx - 2, ly - 9, tw + 5, 12);
                 ctx.fillStyle = isSel ? '#fff' : '#e2e8f0';
                 ctx.fillText(text, lx + 1, ly);
+              }
+            } else if (wantFlagOnly) {
+              const lx = pt.x + planeSz + 4;
+              const ly = pt.y + 4;
+              if (isSel || !placedLabels.some((b) => Math.abs(b.x - lx) < 22 && Math.abs(b.y - ly) < 15)) {
+                placedLabels.push({ x: lx, y: ly });
+                ctx.font = '11px sans-serif';
+                ctx.fillText(f.flag, lx, ly);
               }
             }
           }

@@ -88,6 +88,9 @@ export default function App() {
   const [autoRotate, setAutoRotate] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
   const [showCities, setShowCities] = useState(true);
+  const [showFlags, setShowFlags] = useState(false);
+  const [showFlightTracks, setShowFlightTracks] = useState(false);
+  const [resolvedRoutes, setResolvedRoutes] = useState({});
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
 
@@ -229,6 +232,12 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         setSelectedDetails(data);
+        if (data.route?.origin && data.route?.dest) {
+          setResolvedRoutes((prev) => ({
+            ...prev,
+            [flight.icao24]: { origin: data.route.origin, dest: data.route.dest },
+          }));
+        }
         if (data.liveTelemetry) {
           setSelectedFlight((prev) =>
             prev && prev.icao24 === flight.icao24 ? { ...prev, ...data.liveTelemetry } : prev,
@@ -673,6 +682,9 @@ export default function App() {
             trains={filteredTrains}
             layers={layers}
             showCities={showCities}
+            showFlags={showFlags}
+            showFlightTracks={showFlightTracks}
+            resolvedRoutes={resolvedRoutes}
             selectedFlight={selectedFlight}
             selectedEntity={selectedEntity}
             selectedCity={selectedCity}
@@ -696,6 +708,9 @@ export default function App() {
             trains={filteredTrains}
             layers={layers}
             showCities={showCities}
+            showFlags={showFlags}
+            showFlightTracks={showFlightTracks}
+            resolvedRoutes={resolvedRoutes}
             selectedFlight={selectedFlight}
             selectedEntity={selectedEntity}
             selectedCity={selectedCity}
@@ -725,6 +740,34 @@ export default function App() {
               </button>
             );
           })}
+        </div>
+
+        {/* Top-Right Center Map Options (both unchecked by default) */}
+        <div
+          className={`map-options-pill glass ${selectedFlight || selectedEntity || selectedCity ? 'shifted' : ''}`}
+        >
+          <label
+            className={`map-opt-check ${showFlags ? 'on' : ''}`}
+            title="Show country flag of each aircraft's airline / origin country"
+          >
+            <input
+              type="checkbox"
+              checked={showFlags}
+              onChange={(e) => setShowFlags(e.target.checked)}
+            />
+            <span>Country Flags</span>
+          </label>
+          <label
+            className={`map-opt-check ${showFlightTracks ? 'on' : ''}`}
+            title="Show flight trajectory lines from origin to destination"
+          >
+            <input
+              type="checkbox"
+              checked={showFlightTracks}
+              onChange={(e) => setShowFlightTracks(e.target.checked)}
+            />
+            <span>Flight Tracks</span>
+          </label>
         </div>
 
         {/* Left Floating Sidebar */}
