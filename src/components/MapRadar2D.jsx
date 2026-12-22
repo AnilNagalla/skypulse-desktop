@@ -200,38 +200,38 @@ export default function MapRadar2D({
     const layersList = [];
     if (hasTrack) {
       const traceLatLngs = selectedRoute.trackPoints.map((p) => [p[0], p[1]]);
-      layersList.push(L.polyline(traceLatLngs, { color: '#ef4444', weight: 2.6, opacity: 0.88 }));
+      layersList.push(L.polyline(traceLatLngs, { color: '#22c55e', weight: 2.8, opacity: 0.9 }));
 
-      // Dashed lead-in from origin airport to start of recorded trace
+      // Dotted green lead-in from origin airport to start of recorded trace
       if (effOrigin?.lat != null) {
         layersList.push(
           L.polyline(buildArcPoints(effOrigin, { lat: traceLatLngs[0][0], lon: traceLatLngs[0][1] }, 24), {
-            color: '#ef4444',
-            weight: 1.5,
-            opacity: 0.45,
-            dashArray: '5, 5',
+            color: '#22c55e',
+            weight: 1.8,
+            opacity: 0.55,
+            dashArray: '3, 6',
           }),
         );
         layersList.push(L.circleMarker([effOrigin.lat, effOrigin.lon], { radius: 5, color: '#34d399', fillColor: '#34d399', fillOpacity: 1 }));
       }
-      // Dashed forward trajectory from live aircraft position to destination airport
+      // Dotted green forward trajectory from live aircraft position to destination airport
       if (effDest?.lat != null) {
         const lastPt = traceLatLngs[traceLatLngs.length - 1];
         layersList.push(
           L.polyline(buildArcPoints({ lat: lastPt[0], lon: lastPt[1] }, effDest, 32), {
-            color: '#ef4444',
-            weight: 1.8,
-            opacity: 0.58,
-            dashArray: '6, 5',
+            color: '#22c55e',
+            weight: 2.2,
+            opacity: 0.72,
+            dashArray: '3, 6',
           }),
         );
-        layersList.push(L.circleMarker([effDest.lat, effDest.lon], { radius: 5, color: '#f87171', fillColor: '#ef4444', fillOpacity: 1 }));
+        layersList.push(L.circleMarker([effDest.lat, effDest.lon], { radius: 5, color: '#4ade80', fillColor: '#22c55e', fillOpacity: 1 }));
       }
     } else if (hasEndpoints) {
       const pts = buildArcPoints(selectedRoute.origin, selectedRoute.dest, 60);
-      layersList.push(L.polyline(pts, { color: '#ef4444', weight: 2.2, opacity: 0.65, dashArray: '6, 5' }));
+      layersList.push(L.polyline(pts, { color: '#22c55e', weight: 2.2, opacity: 0.72, dashArray: '3, 6' }));
       layersList.push(L.circleMarker([selectedRoute.origin.lat, selectedRoute.origin.lon], { radius: 5, color: '#34d399', fillColor: '#34d399', fillOpacity: 1 }));
-      layersList.push(L.circleMarker([selectedRoute.dest.lat, selectedRoute.dest.lon], { radius: 5, color: '#f87171', fillColor: '#ef4444', fillOpacity: 1 }));
+      layersList.push(L.circleMarker([selectedRoute.dest.lat, selectedRoute.dest.lon], { radius: 5, color: '#4ade80', fillColor: '#22c55e', fillOpacity: 1 }));
     }
 
     const group = L.layerGroup(layersList);
@@ -405,8 +405,8 @@ export default function MapRadar2D({
               }
               if (!anyVisible && !isSel) continue;
               ctx.setLineDash([]);
-              ctx.strokeStyle = isSel ? 'rgba(239, 68, 68, 0.9)' : 'rgba(239, 68, 68, 0.5)';
-              ctx.lineWidth = isSel ? 2.5 : 1.4;
+              ctx.strokeStyle = isSel ? 'rgba(34, 197, 94, 0.92)' : 'rgba(239, 68, 68, 0.5)';
+              ctx.lineWidth = isSel ? 2.6 : 1.4;
               ctx.stroke();
               if (!isSel) drawnTracks++;
               continue;
@@ -435,18 +435,18 @@ export default function MapRadar2D({
             }
             if (!anyVisible && !isSel) continue;
 
-            ctx.setLineDash([4, 4]);
-            ctx.strokeStyle = isSel ? 'rgba(239, 68, 68, 0.7)' : 'rgba(239, 68, 68, 0.32)';
-            ctx.lineWidth = isSel ? 2 : 1;
+            ctx.setLineDash(isSel ? [3, 6] : [4, 4]);
+            ctx.strokeStyle = isSel ? 'rgba(34, 197, 94, 0.78)' : 'rgba(239, 68, 68, 0.32)';
+            ctx.lineWidth = isSel ? 2.2 : 1;
             ctx.stroke();
 
             const op = map.latLngToContainerPoint([arc.origin.lat, arc.origin.lon]);
             const dp = map.latLngToContainerPoint([arc.dest.lat, arc.dest.lon]);
             ctx.setLineDash([]);
             ctx.fillStyle = isSel ? '#34d399' : 'rgba(52, 211, 153, 0.6)';
-            ctx.beginPath(); ctx.arc(op.x, op.y, isSel ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = isSel ? '#ef4444' : 'rgba(239, 68, 68, 0.65)';
-            ctx.beginPath(); ctx.arc(dp.x, dp.y, isSel ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(op.x, op.y, isSel ? 4 : 2, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = isSel ? '#22c55e' : 'rgba(239, 68, 68, 0.65)';
+            ctx.beginPath(); ctx.arc(dp.x, dp.y, isSel ? 4 : 2, 0, Math.PI * 2); ctx.fill();
 
             if (!isSel) drawnTracks++;
           }

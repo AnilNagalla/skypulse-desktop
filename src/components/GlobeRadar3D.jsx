@@ -308,16 +308,16 @@ export default function GlobeRadar3D({
             ctx.beginPath();
             path({ type: 'LineString', coordinates: coords });
             ctx.setLineDash([]);
-            ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
-            ctx.lineWidth = 2.6;
+            ctx.strokeStyle = 'rgba(34, 197, 94, 0.92)';
+            ctx.lineWidth = 2.8;
             ctx.stroke();
 
             if (effOrigin?.lat != null) {
               ctx.beginPath();
               path({ type: 'LineString', coordinates: [[effOrigin.lon, effOrigin.lat], coords[0]] });
-              ctx.setLineDash([5, 5]);
-              ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
-              ctx.lineWidth = 1.5;
+              ctx.setLineDash([3, 6]);
+              ctx.strokeStyle = 'rgba(34, 197, 94, 0.55)';
+              ctx.lineWidth = 1.8;
               ctx.stroke();
             }
 
@@ -325,9 +325,9 @@ export default function GlobeRadar3D({
               const last = coords[coords.length - 1];
               ctx.beginPath();
               path({ type: 'LineString', coordinates: [last, [effDest.lon, effDest.lat]] });
-              ctx.setLineDash([6, 5]);
-              ctx.strokeStyle = 'rgba(239, 68, 68, 0.58)';
-              ctx.lineWidth = 1.8;
+              ctx.setLineDash([3, 6]);
+              ctx.strokeStyle = 'rgba(34, 197, 94, 0.72)';
+              ctx.lineWidth = 2.2;
               ctx.stroke();
             }
           } else if (hasEndpoints) {
@@ -339,8 +339,8 @@ export default function GlobeRadar3D({
                 [st.selectedRoute.dest.lon, st.selectedRoute.dest.lat],
               ],
             });
-            ctx.setLineDash([6, 5]);
-            ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+            ctx.setLineDash([3, 6]);
+            ctx.strokeStyle = 'rgba(34, 197, 94, 0.75)';
             ctx.lineWidth = 2.2;
             ctx.stroke();
           }
@@ -362,7 +362,7 @@ export default function GlobeRadar3D({
               const dxy = projection([effDest.lon, effDest.lat]);
               if (dxy) {
                 ctx.setLineDash([]);
-                ctx.fillStyle = '#ef4444';
+                ctx.fillStyle = '#22c55e';
                 ctx.beginPath(); ctx.arc(dxy[0], dxy[1], 4, 0, Math.PI * 2); ctx.fill();
               }
             }
@@ -462,8 +462,8 @@ export default function GlobeRadar3D({
             ctx.beginPath();
             path({ type: 'LineString', coordinates: realPts.map((p) => [p[1], p[0]]) });
             ctx.setLineDash([]);
-            ctx.strokeStyle = isSel ? 'rgba(239, 68, 68, 0.9)' : 'rgba(239, 68, 68, 0.5)';
-            ctx.lineWidth = isSel ? 2.5 : 1.3;
+            ctx.strokeStyle = isSel ? 'rgba(34, 197, 94, 0.92)' : 'rgba(239, 68, 68, 0.5)';
+            ctx.lineWidth = isSel ? 2.6 : 1.3;
             ctx.stroke();
             if (!isSel) drawnTracks++;
             continue;
@@ -485,9 +485,9 @@ export default function GlobeRadar3D({
               [arc.dest.lon, arc.dest.lat],
             ],
           });
-          ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = isSel ? 'rgba(239, 68, 68, 0.7)' : 'rgba(239, 68, 68, 0.32)';
-          ctx.lineWidth = isSel ? 2 : 1;
+          ctx.setLineDash(isSel ? [3, 6] : [4, 4]);
+          ctx.strokeStyle = isSel ? 'rgba(34, 197, 94, 0.78)' : 'rgba(239, 68, 68, 0.32)';
+          ctx.lineWidth = isSel ? 2.2 : 1;
           ctx.stroke();
 
           const od = geoDistance([arc.origin.lon, arc.origin.lat], centerLonLat);
@@ -496,7 +496,7 @@ export default function GlobeRadar3D({
             if (oxy) {
               ctx.setLineDash([]);
               ctx.fillStyle = isSel ? '#34d399' : 'rgba(52, 211, 153, 0.6)';
-              ctx.beginPath(); ctx.arc(oxy[0], oxy[1], isSel ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
+              ctx.beginPath(); ctx.arc(oxy[0], oxy[1], isSel ? 4 : 2, 0, Math.PI * 2); ctx.fill();
             }
           }
           const dd = geoDistance([arc.dest.lon, arc.dest.lat], centerLonLat);
@@ -504,8 +504,8 @@ export default function GlobeRadar3D({
             const dxy = projection([arc.dest.lon, arc.dest.lat]);
             if (dxy) {
               ctx.setLineDash([]);
-              ctx.fillStyle = isSel ? '#ef4444' : 'rgba(239, 68, 68, 0.65)';
-              ctx.beginPath(); ctx.arc(dxy[0], dxy[1], isSel ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
+              ctx.fillStyle = isSel ? '#22c55e' : 'rgba(239, 68, 68, 0.65)';
+              ctx.beginPath(); ctx.arc(dxy[0], dxy[1], isSel ? 4 : 2, 0, Math.PI * 2); ctx.fill();
             }
           }
 
