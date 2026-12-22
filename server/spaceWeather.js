@@ -28,11 +28,14 @@ export async function getWeatherRadarMeta() {
     const past = Array.isArray(json?.radar?.past) ? json.radar.past : [];
     const latest = past[past.length - 1] || null;
     const host = json?.host || 'https://tilecache.rainviewer.com';
-    const tileUrl = latest?.path ? `${host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png` : null;
+    const tileUrl = latest?.path ? `${host}${latest.path}/512/{z}/{x}/{y}/2/1_1.png` : null;
+    const globeBaseUrl = latest?.path ? `${host}${latest.path}/256/2` : null;
     const data = {
       ok: Boolean(tileUrl),
       host,
       tileUrl,
+      globeBaseUrl,
+      nexradUrl: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png',
       radarTime: latest?.time ? latest.time * 1000 : now,
       generatedAt: json?.generated ? json.generated * 1000 : now,
     };

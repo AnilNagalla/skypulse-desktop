@@ -49,11 +49,12 @@ export default function MapRadar2D({
   railCorridors = [],
   trains = [],
   layers = { flights: true, vessels: false, rail: false, weather: false, alerts: false, space: false },
-  weatherRadarUrl = null,
+  weatherMeta = null,
   satellites = [],
   showCities = true,
   showFlags = false,
   showFlightTracks = false,
+  showDayNight = false,
   resolvedRoutes = {},
   selectedFlight = null,
   selectedEntity = null,
@@ -179,7 +180,7 @@ export default function MapRadar2D({
     }
   }, [layers.vessels, layers.rail, shippingLanes, railCorridors]);
 
-  // Live RainViewer weather precipitation radar overlay
+  // Live RainViewer (global 512px high-res) + IEM NEXRAD (high-res US zoomed) radar overlay
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -187,20 +188,35 @@ export default function MapRadar2D({
       map.removeLayer(weatherLayerRef.current);
       weatherLayerRef.current = null;
     }
-    if (layers.weather && weatherRadarUrl) {
-      const layer = L.tileLayer(weatherRadarUrl, {
-        attribution: '&copy; RainViewer',
-        opacity: 0.58,
-        maxNativeZoom: 7,
-        maxZoom: 22,
-        zIndex: 360,
-      });
-      layer.addTo(map);
-      weatherLayerRef.current = layer;
+    if (layers.weather && weatherMeta?.tileUrl) {
+      const items = [
+        L.tileLayer(weatherMeta.tileUrl, {
+          attribution: '&copy; RainViewer',
+          opacity: 0.56,
+          maxNativeZoom: 7,
+          maxZoom: 22,
+          zIndex: 360,
+        }),
+      ];
+      if (weatherMeta.nexradUrl) {
+        items.push(
+          L.tileLayer(weatherMeta.nexradUrl, {
+            attribution: '&copy; Iowa State Mesonet NEXRAD',
+            opacity: 0.62,
+            minZoom: 7,
+            maxNativeZoom: 12,
+            maxZoom: 22,
+            zIndex: 365,
+          }),
+        );
+      }
+      const grp = L.layerGroup(items);
+      grp.addTo(map);
+      weatherLayerRef.current = grp;
     }
-  }, [layers.weather, weatherRadarUrl]);
+  }, [layers.weather, weatherMeta]);
 
-  // Real-time Day / Night solar terminator polygon (active with Space layer)
+  // Real-time Day / Night solar terminator polygon (governed by Day / Night checkbox)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -208,7 +224,7 @@ export default function MapRadar2D({
       map.removeLayer(nightLayerRef.current);
       nightLayerRef.current = null;
     }
-    if (!layers.space) return;
+    if (!showDayNight) return;
     const drawNight = () => {
       if (nightLayerRef.current) map.removeLayer(nightLayerRef.current);
       const pts = buildNightPolygonLatLngs(new Date(), 72);
@@ -225,7 +241,7 @@ export default function MapRadar2D({
     drawNight();
     const t = setInterval(drawNight, 60_000);
     return () => clearInterval(t);
-  }, [layers.space]);
+  }, [showDayNight]);
 
   useEffect(() => {
     const map = mapRef.current;

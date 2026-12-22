@@ -92,7 +92,7 @@ export default function App() {
     alerts: false,
     space: false,
   });
-  const [weatherRadarUrl, setWeatherRadarUrl] = useState(null);
+  const [weatherMeta, setWeatherMeta] = useState(null);
   const [satellites, setSatellites] = useState([]);
 
   // 4 viewpoints: 'globe' | 'dark' | 'atlas' | 'satellite'
@@ -101,7 +101,8 @@ export default function App() {
   const [showLabels, setShowLabels] = useState(true);
   const [showCities, setShowCities] = useState(true);
   const [showFlags, setShowFlags] = useState(false);
-  const [showFlightTracks, setShowFlightTracks] = useState(true);
+  const [showFlightTracks, setShowFlightTracks] = useState(false);
+  const [showDayNight, setShowDayNight] = useState(false);
   const [resolvedRoutes, setResolvedRoutes] = useState({});
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
@@ -156,7 +157,7 @@ export default function App() {
         const res = await fetch('/api/weather');
         if (res.ok && active) {
           const data = await res.json();
-          if (data?.tileUrl) setWeatherRadarUrl(data.tileUrl);
+          if (data?.tileUrl) setWeatherMeta(data);
         }
       } catch {}
     };
@@ -769,10 +770,12 @@ export default function App() {
             railCorridors={railCorridors}
             trains={filteredTrains}
             satellites={satellites}
+            weatherMeta={weatherMeta}
             layers={layers}
             showCities={showCities}
             showFlags={showFlags}
             showFlightTracks={showFlightTracks}
+            showDayNight={showDayNight}
             resolvedRoutes={resolvedRoutes}
             selectedFlight={selectedFlight}
             selectedEntity={selectedEntity}
@@ -796,11 +799,12 @@ export default function App() {
             railCorridors={railCorridors}
             trains={filteredTrains}
             satellites={satellites}
-            weatherRadarUrl={weatherRadarUrl}
+            weatherMeta={weatherMeta}
             layers={layers}
             showCities={showCities}
             showFlags={showFlags}
             showFlightTracks={showFlightTracks}
+            showDayNight={showDayNight}
             resolvedRoutes={resolvedRoutes}
             selectedFlight={selectedFlight}
             selectedEntity={selectedEntity}
@@ -833,7 +837,7 @@ export default function App() {
           })}
         </div>
 
-        {/* Top-Right Center Map Options (both unchecked by default) */}
+        {/* Top-Right Center Map Options (all three unchecked by default) */}
         <div
           className={`map-options-pill glass ${selectedFlight || selectedEntity || selectedCity ? 'shifted' : ''}`}
         >
@@ -858,6 +862,17 @@ export default function App() {
               onChange={(e) => setShowFlightTracks(e.target.checked)}
             />
             <span>Flight Tracks</span>
+          </label>
+          <label
+            className={`map-opt-check ${showDayNight ? 'on' : ''}`}
+            title="Show real-time Day / Night solar terminator shadow"
+          >
+            <input
+              type="checkbox"
+              checked={showDayNight}
+              onChange={(e) => setShowDayNight(e.target.checked)}
+            />
+            <span>Day / Night</span>
           </label>
         </div>
 

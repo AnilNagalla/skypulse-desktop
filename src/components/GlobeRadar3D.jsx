@@ -25,10 +25,12 @@ export default function GlobeRadar3D({
   railCorridors = [],
   trains = [],
   satellites = [],
+  weatherMeta = null,
   layers = { flights: true, vessels: false, rail: false, weather: false, alerts: false, space: false },
   showCities = true,
   showFlags = false,
   showFlightTracks = false,
+  showDayNight = false,
   resolvedRoutes = {},
   selectedFlight = null,
   selectedEntity = null,
@@ -49,6 +51,7 @@ export default function GlobeRadar3D({
   const rotationRef = useRef([-20, -24, 0]);
   const scaleFactorRef = useRef(1.0);
   const dragRef = useRef({ active: false, x: 0, y: 0, startRot: [0, 0, 0] });
+  const weatherCellsRef = useRef([]); // [[lon, lat, colorStr], ...]
 
   const stateRef = useRef({
     flights,
@@ -61,6 +64,7 @@ export default function GlobeRadar3D({
     showCities,
     showFlags,
     showFlightTracks,
+    showDayNight,
     resolvedRoutes,
     selectedFlight,
     selectedEntity,
@@ -87,6 +91,7 @@ export default function GlobeRadar3D({
       showCities,
       showFlags,
       showFlightTracks,
+      showDayNight,
       resolvedRoutes,
       selectedFlight,
       selectedEntity,
@@ -96,7 +101,70 @@ export default function GlobeRadar3D({
       showLabels,
       followSelected,
     };
-  }, [flights, vessels, shippingLanes, railCorridors, trains, satellites, layers, showCities, showFlags, showFlightTracks, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, selectedRoute, autoRotate, showLabels, followSelected]);
+  }, [flights, vessels, shippingLanes, railCorridors, trains, satellites, layers, showCities, showFlags, showFlightTracks, showDayNight, resolvedRoutes, selectedFlight, selectedEntity, selectedCity, selectedRoute, autoRotate, showLabels, followSelected]);
+
+  // Project live global RainViewer z=2 radar tiles into 3D globe precipitation cells
+  useEffect(() => {
+    if (!layers.weather || !weatherMeta?.globeBaseUrl) {
+      if (!layers.weather) weatherCellsRef.current = [];
+      return;
+    }
+    let cancelled = false;
+    const base = weatherMeta.globeBaseUrl;
+    const off = document.createElement('canvas');
+    off.width = 256;
+    off.height = 256;
+    const octx = off.getContext('2d', { willReadFrequently: true });
+
+    const loadAll = async () => {
+      const cells = [];
+      const tasks = [];
+      for (let tx = 0; tx < 4; tx++) {
+        for (let ty = 0; ty < 4; ty++) {
+          const url = `${base}/${tx}/${ty}/2/1_1.png`;
+          tasks.push(
+            new Promise((resolve) => {
+              const img = new Image();
+              img.crossOrigin = 'anonymous';
+              img.onload = () => {
+                if (cancelled) return resolve();
+                try {
+                  octx.clearRect(0, 0, 256, 256);
+                  octx.drawImage(img, 0, 0);
+                  const data = octx.getImageData(0, 0, 256, 256).data;
+                  // Sample every 6px for crisp, lightweight global radar cells
+                  for (let py = 0; py < 256; py += 6) {
+                    const worldY = (ty * 256 + py) / 1024;
+                    const n = Math.PI - 2 * Math.PI * worldY;
+                    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+                    if (lat < -80 || lat > 80) continue;
+                    for (let px = 0; px < 256; px += 6) {
+                      const idx = (py * 256 + px) * 4;
+                      const a = data[idx + 3];
+                      if (a < 40) continue;
+                      const r = data[idx];
+                      const g = data[idx + 1];
+                      const b = data[idx + 2];
+                      const worldX = (tx * 256 + px) / 1024;
+                      const lon = worldX * 360 - 180;
+                      cells.push([lon, lat, `rgba(${r},${g},${b},${Math.min(0.68, (a / 255) * 0.72).toFixed(2)})`]);
+                    }
+                  }
+                } catch {}
+                resolve();
+              };
+              img.onerror = () => resolve();
+              img.src = url;
+            }),
+          );
+        }
+      }
+      await Promise.all(tasks);
+      if (!cancelled) weatherCellsRef.current = cells;
+    };
+    loadAll();
+    return () => { cancelled = true; };
+  }, [layers.weather, weatherMeta?.globeBaseUrl]);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -198,8 +266,26 @@ export default function GlobeRadar3D({
       ctx.lineWidth = 0.75;
       ctx.stroke();
 
-      // Day / Night solar terminator (Space layer)
-      if (st.layers.space) {
+      // Live RainViewer precipitation radar cells projected onto the 3D globe
+      if (st.layers.weather && weatherCellsRef.current.length > 0) {
+        const wCells = weatherCellsRef.current;
+        const cellSz = Math.max(2.2, Math.min(7.5, 3.2 * Math.min(scaleFactorRef.current, 2.4)));
+        const half = cellSz / 2;
+        ctx.save();
+        for (let i = 0; i < wCells.length; i++) {
+          const c = wCells[i];
+          const d = geoDistance([c[0], c[1]], centerLonLat);
+          if (d > Math.PI / 2 - 0.01) continue;
+          const xy = projection([c[0], c[1]]);
+          if (!xy) continue;
+          ctx.fillStyle = c[2];
+          ctx.fillRect(xy[0] - half, xy[1] - half, cellSz, cellSz);
+        }
+        ctx.restore();
+      }
+
+      // Day / Night solar terminator (governed by Day / Night checkbox)
+      if (st.showDayNight) {
         const nightCenter = getNightCenter(new Date(nowMs));
         const nightGeo = geoCircle().center([nightCenter.lon, nightCenter.lat]).radius(90)();
         ctx.beginPath();
