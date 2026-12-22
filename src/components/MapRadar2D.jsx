@@ -12,6 +12,7 @@ import {
 } from '../utils/flightMotion.js';
 
 import { MAJOR_CITIES } from '../data/citiesDb.js';
+import { resolveFlightArc } from '../utils/flightTracks.js';
 
 const TILE_LAYERS = {
   dark: {
@@ -189,9 +190,9 @@ export default function MapRadar2D({
     if (!selectedRoute?.origin || !selectedRoute?.dest) return;
     const pts = buildArcPoints(selectedRoute.origin, selectedRoute.dest, 60);
     const group = L.layerGroup([
-      L.polyline(pts, { color: '#38bdf8', weight: 2.2, opacity: 0.85, dashArray: '6, 6' }),
+      L.polyline(pts, { color: '#ef4444', weight: 2.4, opacity: 0.8 }),
       L.circleMarker([selectedRoute.origin.lat, selectedRoute.origin.lon], { radius: 5, color: '#34d399', fillColor: '#34d399', fillOpacity: 1 }),
-      L.circleMarker([selectedRoute.dest.lat, selectedRoute.dest.lon], { radius: 5, color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 1 }),
+      L.circleMarker([selectedRoute.dest.lat, selectedRoute.dest.lon], { radius: 5, color: '#f87171', fillColor: '#ef4444', fillOpacity: 1 }),
     ]);
     group.addTo(map);
     routeLayerRef.current = group;
@@ -322,57 +323,60 @@ export default function MapRadar2D({
           }
         }
 
-        // Optional Flight Tracks (full origin → destination arcs + projected heading vectors)
-        if (st.layers.flights && st.showFlightTracks) {
+        // Flight Tracks: full red 50%-opacity origin → destination arcs
+        // Shown for all visible flights (capped for smooth FPS) when Flight Tracks is checked,
+        // AND automatically for the currently selected flight even when unchecked.
+        if (st.layers.flights && (st.showFlightTracks || st.selectedFlight)) {
           ctx.save();
+          let drawnTracks = 0;
+          const MAX_BG_TRACKS = 180;
+          const selId = st.selectedFlight?.icao24;
+
           for (let i = 0; i < st.flights.length; i++) {
             const f = st.flights[i];
-            const route = (f.origin && f.dest) ? f : st.resolvedRoutes?.[f.icao24];
-            if (route?.origin?.lat != null && route?.dest?.lat != null) {
-              const pts = buildArcPoints(route.origin, route.dest, 40);
-              if (pts.length > 1) {
-                ctx.beginPath();
-                let started = false;
-                let prevX = 0;
-                for (let p = 0; p < pts.length; p++) {
-                  const sp = map.latLngToContainerPoint([pts[p][0], pts[p][1]]);
-                  if (!started || Math.abs(sp.x - prevX) > w * 0.65) {
-                    ctx.moveTo(sp.x, sp.y);
-                    started = true;
-                  } else {
-                    ctx.lineTo(sp.x, sp.y);
-                  }
-                  prevX = sp.x;
-                }
-                ctx.strokeStyle = f.icao24 === st.selectedFlight?.icao24 ? 'rgba(56,189,248,0.9)' : 'rgba(56,189,248,0.28)';
-                ctx.lineWidth = f.icao24 === st.selectedFlight?.icao24 ? 2.1 : 1.05;
-                ctx.setLineDash([4, 4]);
-                ctx.stroke();
+            const isSel = Boolean(selId && f.icao24 === selId);
+            if (!isSel && !st.showFlightTracks) continue;
+            if (!isSel && drawnTracks >= MAX_BG_TRACKS) continue;
 
-                // Small origin & destination dots
-                const op = map.latLngToContainerPoint([route.origin.lat, route.origin.lon]);
-                const dp = map.latLngToContainerPoint([route.dest.lat, route.dest.lon]);
-                ctx.setLineDash([]);
-                ctx.fillStyle = 'rgba(52,211,153,0.7)';
-                ctx.beginPath(); ctx.arc(op.x, op.y, 2.3, 0, Math.PI * 2); ctx.fill();
-                ctx.fillStyle = 'rgba(251,191,36,0.75)';
-                ctx.beginPath(); ctx.arc(dp.x, dp.y, 2.3, 0, Math.PI * 2); ctx.fill();
+            // Selected flight with real Leaflet routeLayer already draws exact polyline above
+            if (isSel && (st.resolvedRoutes?.[f.icao24] || (f.origin && f.dest))) continue;
+
+            const arc = resolveFlightArc(f, st.resolvedRoutes);
+            if (!arc) continue;
+
+            const pts = buildArcPoints(arc.origin, arc.dest, 44);
+            if (pts.length < 2) continue;
+
+            ctx.beginPath();
+            let started = false;
+            let prevX = 0;
+            let anyVisible = false;
+            for (let p = 0; p < pts.length; p++) {
+              const sp = map.latLngToContainerPoint([pts[p][0], pts[p][1]]);
+              if (sp.x >= -40 && sp.x <= w + 40 && sp.y >= -40 && sp.y <= h + 40) anyVisible = true;
+              if (!started || Math.abs(sp.x - prevX) > w * 0.65) {
+                ctx.moveTo(sp.x, sp.y);
+                started = true;
+              } else {
+                ctx.lineTo(sp.x, sp.y);
               }
-            } else if (!f.onGround) {
-              const pos = projectFlightPosition(f, nowMs);
-              const pt = map.latLngToContainerPoint([pos.lat, pos.lon]);
-              if (pt.x >= -60 && pt.x <= w + 60 && pt.y >= -60 && pt.y <= h + 60) {
-                const rad = (((f.heading || 0) - 90) * Math.PI) / 180;
-                const trackLen = Math.min(130, 26 + zoom * 9);
-                ctx.setLineDash([3, 4]);
-                ctx.strokeStyle = 'rgba(148,163,184,0.28)';
-                ctx.lineWidth = 0.9;
-                ctx.beginPath();
-                ctx.moveTo(pt.x - Math.cos(rad) * trackLen * 0.45, pt.y - Math.sin(rad) * trackLen * 0.45);
-                ctx.lineTo(pt.x + Math.cos(rad) * trackLen, pt.y + Math.sin(rad) * trackLen);
-                ctx.stroke();
-              }
+              prevX = sp.x;
             }
+            if (!anyVisible && !isSel) continue;
+
+            ctx.setLineDash([]);
+            ctx.strokeStyle = isSel ? 'rgba(239, 68, 68, 0.85)' : 'rgba(239, 68, 68, 0.5)';
+            ctx.lineWidth = isSel ? 2.4 : 1.15;
+            ctx.stroke();
+
+            const op = map.latLngToContainerPoint([arc.origin.lat, arc.origin.lon]);
+            const dp = map.latLngToContainerPoint([arc.dest.lat, arc.dest.lon]);
+            ctx.fillStyle = isSel ? '#34d399' : 'rgba(52, 211, 153, 0.65)';
+            ctx.beginPath(); ctx.arc(op.x, op.y, isSel ? 4 : 2.2, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = isSel ? '#ef4444' : 'rgba(239, 68, 68, 0.7)';
+            ctx.beginPath(); ctx.arc(dp.x, dp.y, isSel ? 4 : 2.2, 0, Math.PI * 2); ctx.fill();
+
+            if (!isSel) drawnTracks++;
           }
           ctx.restore();
         }

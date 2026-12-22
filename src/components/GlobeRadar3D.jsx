@@ -12,6 +12,7 @@ import {
 } from '../utils/flightMotion.js';
 
 import { WORLD_COUNTRIES, MAJOR_CITIES } from '../data/citiesDb.js';
+import { resolveFlightArc } from '../utils/flightTracks.js';
 
 const COUNTRIES_GEO = feature(worldAtlas, worldAtlas.objects.countries);
 const GRATICULE = geoGraticule10();
@@ -290,7 +291,7 @@ export default function GlobeRadar3D({
         ctx.restore();
       }
 
-      // 3. Selected flight great-circle arc
+      // 3. Selected flight great-circle arc (solid translucent red from origin to destination)
       if (st.selectedRoute?.origin && st.selectedRoute?.dest) {
         ctx.save();
         ctx.beginPath();
@@ -301,10 +302,27 @@ export default function GlobeRadar3D({
             [st.selectedRoute.dest.lon, st.selectedRoute.dest.lat],
           ],
         });
-        ctx.setLineDash([6, 5]);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
-        ctx.lineWidth = 2;
+        ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+        ctx.lineWidth = 2.4;
         ctx.stroke();
+
+        const od = geoDistance([st.selectedRoute.origin.lon, st.selectedRoute.origin.lat], centerLonLat);
+        if (od <= Math.PI / 2 - 0.015) {
+          const oxy = projection([st.selectedRoute.origin.lon, st.selectedRoute.origin.lat]);
+          if (oxy) {
+            ctx.fillStyle = '#34d399';
+            ctx.beginPath(); ctx.arc(oxy[0], oxy[1], 4, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        const dd = geoDistance([st.selectedRoute.dest.lon, st.selectedRoute.dest.lat], centerLonLat);
+        if (dd <= Math.PI / 2 - 0.015) {
+          const dxy = projection([st.selectedRoute.dest.lon, st.selectedRoute.dest.lat]);
+          if (dxy) {
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath(); ctx.arc(dxy[0], dxy[1], 4, 0, Math.PI * 2); ctx.fill();
+          }
+        }
         ctx.restore();
       }
 
@@ -368,64 +386,63 @@ export default function GlobeRadar3D({
         }
       }
 
-      // 5b. Optional Flight Tracks (full great-circle origin → destination arcs + heading trajectories)
-      if (st.layers.flights && st.showFlightTracks) {
+      // 5b. Flight Tracks: full red 50%-opacity origin → destination arcs
+      // Shown for visible airborne flights (capped for smooth FPS) when Flight Tracks is checked,
+      // AND automatically for the currently selected flight even when unchecked.
+      if (st.layers.flights && (st.showFlightTracks || st.selectedFlight)) {
         ctx.save();
+        let drawnTracks = 0;
+        const MAX_BG_TRACKS = 180;
+        const selId = st.selectedFlight?.icao24;
+
         for (let i = 0; i < st.flights.length; i++) {
           const f = st.flights[i];
-          const route = (f.origin && f.dest) ? f : st.resolvedRoutes?.[f.icao24];
-          if (route?.origin?.lat != null && route?.dest?.lat != null) {
-            ctx.beginPath();
-            path({
-              type: 'LineString',
-              coordinates: [
-                [route.origin.lon, route.origin.lat],
-                [route.dest.lon, route.dest.lat],
-              ],
-            });
-            ctx.setLineDash([4, 4]);
-            ctx.strokeStyle = f.icao24 === st.selectedFlight?.icao24 ? 'rgba(56, 189, 248, 0.92)' : 'rgba(56, 189, 248, 0.28)';
-            ctx.lineWidth = f.icao24 === st.selectedFlight?.icao24 ? 2 : 0.95;
-            ctx.stroke();
+          const isSel = Boolean(selId && f.icao24 === selId);
+          if (!isSel && !st.showFlightTracks) continue;
+          if (!isSel && drawnTracks >= MAX_BG_TRACKS) continue;
 
-            // Origin / destination dots if visible
-            const od = geoDistance([route.origin.lon, route.origin.lat], centerLonLat);
-            if (od <= Math.PI / 2 - 0.015) {
-              const oxy = projection([route.origin.lon, route.origin.lat]);
-              if (oxy) {
-                ctx.setLineDash([]);
-                ctx.fillStyle = 'rgba(52, 211, 153, 0.72)';
-                ctx.beginPath(); ctx.arc(oxy[0], oxy[1], 2.2, 0, Math.PI * 2); ctx.fill();
-              }
-            }
-            const dd = geoDistance([route.dest.lon, route.dest.lat], centerLonLat);
-            if (dd <= Math.PI / 2 - 0.015) {
-              const dxy = projection([route.dest.lon, route.dest.lat]);
-              if (dxy) {
-                ctx.setLineDash([]);
-                ctx.fillStyle = 'rgba(251, 191, 36, 0.78)';
-                ctx.beginPath(); ctx.arc(dxy[0], dxy[1], 2.2, 0, Math.PI * 2); ctx.fill();
-              }
-            }
-          } else if (!f.onGround) {
-            const pos = projectFlightPosition(f, nowMs);
-            const d = geoDistance([pos.lon, pos.lat], centerLonLat);
-            if (d > Math.PI / 2 - 0.015) continue;
-            const xy = projection([pos.lon, pos.lat]);
-            if (!xy) continue;
-            const ahead = projectFlightPosition({ ...f, lat: pos.lat, lon: pos.lon, updatedAt: nowMs - 8000, speedKts: Math.max(400, f.speedKts || 400) }, nowMs);
-            const xyAhead = projection([ahead.lon, ahead.lat]);
-            if (!xyAhead) continue;
-            const ang = Math.atan2(xyAhead[1] - xy[1], xyAhead[0] - xy[0]);
-            const trackLen = Math.min(70, 18 + zoomScale * 10);
-            ctx.setLineDash([2.5, 3.5]);
-            ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-            ctx.lineWidth = 0.85;
-            ctx.beginPath();
-            ctx.moveTo(xy[0] - Math.cos(ang) * trackLen * 0.4, xy[1] - Math.sin(ang) * trackLen * 0.4);
-            ctx.lineTo(xy[0] + Math.cos(ang) * trackLen, xy[1] + Math.sin(ang) * trackLen);
-            ctx.stroke();
+          // Selected flight with real selectedRoute already draws in step 3 above
+          if (isSel && st.selectedRoute?.origin && st.selectedRoute?.dest) continue;
+
+          const arc = resolveFlightArc(f, st.resolvedRoutes);
+          if (!arc) continue;
+
+          if (!isSel) {
+            const dFlight = geoDistance([f.lon, f.lat], centerLonLat);
+            if (dFlight > Math.PI / 2 - 0.015) continue;
           }
+
+          ctx.beginPath();
+          path({
+            type: 'LineString',
+            coordinates: [
+              [arc.origin.lon, arc.origin.lat],
+              [arc.dest.lon, arc.dest.lat],
+            ],
+          });
+          ctx.setLineDash([]);
+          ctx.strokeStyle = isSel ? 'rgba(239, 68, 68, 0.85)' : 'rgba(239, 68, 68, 0.5)';
+          ctx.lineWidth = isSel ? 2.4 : 1.05;
+          ctx.stroke();
+
+          const od = geoDistance([arc.origin.lon, arc.origin.lat], centerLonLat);
+          if (od <= Math.PI / 2 - 0.015) {
+            const oxy = projection([arc.origin.lon, arc.origin.lat]);
+            if (oxy) {
+              ctx.fillStyle = isSel ? '#34d399' : 'rgba(52, 211, 153, 0.65)';
+              ctx.beginPath(); ctx.arc(oxy[0], oxy[1], isSel ? 4 : 2.1, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+          const dd = geoDistance([arc.dest.lon, arc.dest.lat], centerLonLat);
+          if (dd <= Math.PI / 2 - 0.015) {
+            const dxy = projection([arc.dest.lon, arc.dest.lat]);
+            if (dxy) {
+              ctx.fillStyle = isSel ? '#ef4444' : 'rgba(239, 68, 68, 0.72)';
+              ctx.beginPath(); ctx.arc(dxy[0], dxy[1], isSel ? 4 : 2.1, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+
+          if (!isSel) drawnTracks++;
         }
         ctx.restore();
       }
