@@ -21,6 +21,10 @@ const GLOBAL_CACHE_TTL_MS = 10 * 1000;
 
 const enrichCache = new Map();
 const routeCache = new Map(); // callsign -> { ts, route }
+const trackCache = new Map(); // icao24 -> { ts, points, source }
+const flightBreadcrumbs = new Map(); // icao24 -> [[lat, lon, altFt, ts], ...]
+const MAX_BREADCRUMBS = 120;
+const TRACK_CACHE_TTL_MS = 2 * 60 * 1000;
 let globalCache = { ts: 0, flights: [], source: 'initializing', error: null };
 let openSkyToken = { value: null, expiresAt: 0 };
 
@@ -701,10 +705,29 @@ const FUSION_HUBS = [
   [-26.1, 28.2],   // Johannesburg / Southern Africa
 ];
 
+function recordBreadcrumb(icao24, lat, lon, altitudeFt, ts) {
+  if (!icao24 || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  let arr = flightBreadcrumbs.get(icao24);
+  if (!arr) {
+    flightBreadcrumbs.set(icao24, [[lat, lon, altitudeFt || 0, ts]]);
+    return;
+  }
+  const last = arr[arr.length - 1];
+  const dLat = Math.abs(lat - last[0]);
+  const dLon = Math.abs(lon - last[1]);
+  const dt = ts - last[3];
+  if (dLat < 0.002 && dLon < 0.002 && dt < 20_000) return;
+  arr.push([lat, lon, altitudeFt || 0, ts]);
+  if (arr.length > MAX_BREADCRUMBS) {
+    arr.splice(0, arr.length - MAX_BREADCRUMBS);
+  }
+}
+
 function mergeIntoFusedPool(incomingFlights, sourceName) {
   let addedOrUpdated = 0;
   for (const f of incomingFlights) {
     if (!f || !f.icao24) continue;
+    recordBreadcrumb(f.icao24, f.lat, f.lon, f.altitudeFt, f.updatedAt || Date.now());
     const prev = fusedPool.get(f.icao24);
     if (!prev) {
       fusedPool.set(f.icao24, { ...f, sources: [sourceName] });
@@ -743,6 +766,7 @@ function pruneFusedPool(now) {
   for (const [hex, f] of fusedPool.entries()) {
     if (now - (f.updatedAt || 0) > FUSED_ENTRY_TTL_MS) {
       fusedPool.delete(hex);
+      flightBreadcrumbs.delete(hex);
     }
   }
 }
@@ -849,7 +873,13 @@ export function getCurrentFusedSnapshot() {
     }
     const prioritized = allLive
       .sort((a, b) => (a.onGround === b.onGround ? b.altitudeFt - a.altitudeFt : a.onGround ? 1 : -1))
-      .slice(0, MAX_PLOTTED_AIRCRAFT);
+      .slice(0, MAX_PLOTTED_AIRCRAFT)
+      .map((f) => {
+        const bc = flightBreadcrumbs.get(f.icao24);
+        if (!bc || bc.length < 2) return f;
+        const start = Math.max(0, bc.length - 36);
+        return { ...f, trail: bc.slice(start).map(([lat, lon]) => [lat, lon]) };
+      });
 
     const srcKeys = Object.keys(sourceCounts);
     const primarySource = srcKeys.length > 1 ? 'fused' : srcKeys[0] || 'adsb.fi';
@@ -972,15 +1002,116 @@ async function fetchSingleAircraftLive(icao24) {
   return null;
 }
 
+function downsamplePoints(pts, maxPts = 280) {
+  if (!Array.isArray(pts) || pts.length <= maxPts) return pts || [];
+  const step = (pts.length - 1) / (maxPts - 1);
+  const out = [];
+  for (let i = 0; i < maxPts; i++) {
+    out.push(pts[Math.round(i * step)]);
+  }
+  return out;
+}
+
+// Fetches exact flown flight path coordinates (not a straight line!) from public trace APIs
+// (OpenSky /api/tracks/all and adsb.lol trace_recent — both work great from residential IPs)
+// merged with our own continuously recorded live ADS-B breadcrumb buffer.
+export async function fetchFlightTrack(icao24) {
+  const hex = String(icao24 || '').toLowerCase().trim();
+  if (!hex || hex.length !== 6) return { points: [], source: 'none' };
+
+  const localPts = (flightBreadcrumbs.get(hex) || []).map(([lat, lon, altFt, ts]) => [lat, lon, altFt, ts]);
+  const cached = trackCache.get(hex);
+  if (cached && Date.now() - cached.ts < TRACK_CACHE_TTL_MS && cached.points.length >= 2) {
+    // Merge any newer local breadcrumbs on top of cached trace
+    const lastTs = cached.points[cached.points.length - 1]?.[3] || 0;
+    const extra = localPts.filter((p) => p[3] > lastTs);
+    return { points: downsamplePoints([...cached.points, ...extra]), source: cached.source };
+  }
+
+  let remotePts = [];
+  let remoteSource = null;
+  const last2 = hex.slice(-2);
+
+  const tryOpenSky = async () => {
+    const token = await getOpenSkyBearerToken();
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const data = await fetchJson(`https://opensky-network.org/api/tracks/all?icao24=${hex}&time=0`, {
+      headers,
+      timeout: 2600,
+    });
+    if (Array.isArray(data?.path) && data.path.length >= 2) {
+      const pts = [];
+      for (const p of data.path) {
+        const ts = Number(p[0]) * 1000;
+        const lat = Number(p[1]);
+        const lon = Number(p[2]);
+        const altFt = Number.isFinite(p[3]) ? Math.round(p[3] * 3.28084) : 0;
+        if (Number.isFinite(lat) && Number.isFinite(lon)) pts.push([lat, lon, altFt, ts]);
+      }
+      if (pts.length >= 2) return { points: pts, source: 'opensky' };
+    }
+    return null;
+  };
+
+  const tryAdsbLolTrace = async () => {
+    const data = await fetchJson(`https://adsb.lol/data/traces/${last2}/trace_recent_${hex}.json`, {
+      timeout: 2200,
+    });
+    if (Array.isArray(data?.trace) && data.trace.length >= 2) {
+      const baseTs = Number(data.timestamp) || Date.now() / 1000;
+      const pts = [];
+      for (const t of data.trace) {
+        const offset = Number(t[0]) || 0;
+        const lat = Number(t[1]);
+        const lon = Number(t[2]);
+        const altFt = t[3] === 'ground' ? 0 : Number.isFinite(Number(t[3])) ? Math.round(Number(t[3])) : 0;
+        if (Number.isFinite(lat) && Number.isFinite(lon)) pts.push([lat, lon, altFt, Math.round((baseTs + offset) * 1000)]);
+      }
+      if (pts.length >= 2) return { points: pts, source: 'adsb.lol' };
+    }
+    return null;
+  };
+
+  try {
+    const results = await Promise.allSettled([tryOpenSky(), tryAdsbLolTrace()]);
+    for (const r of results) {
+      if (r.status === 'fulfilled' && r.value?.points?.length > remotePts.length) {
+        remotePts = r.value.points;
+        remoteSource = r.value.source;
+      }
+    }
+  } catch {
+    // fall back to recorded breadcrumbs
+  }
+
+  let merged = remotePts.length >= 2 ? remotePts : localPts;
+  let source = remotePts.length >= 2 ? remoteSource : localPts.length >= 2 ? 'live-breadcrumbs' : 'none';
+  if (remotePts.length >= 2 && localPts.length > 0) {
+    const lastRemoteTs = remotePts[remotePts.length - 1][3] || 0;
+    const extra = localPts.filter((p) => p[3] > lastRemoteTs);
+    if (extra.length > 0) {
+      merged = [...remotePts, ...extra];
+      source = `${remoteSource}+live`;
+    }
+  }
+
+  const finalPts = downsamplePoints(merged, 280);
+  if (finalPts.length >= 2) {
+    trackCache.set(hex, { ts: Date.now(), points: finalPts, source });
+  }
+  return { points: finalPts, source };
+}
+
 export async function enrichFlightDetails({ icao24, callsign, baseFlight = null }) {
   const cleanHex = String(icao24 || '').toLowerCase();
   const cleanCs = String(callsign || '').trim().toUpperCase();
   const key = `${cleanHex}-${cleanCs}`;
 
-  // 1. Always try to grab fresh real-time cruising altitude/speed/position for the clicked aircraft
-  //    plus look up the callsign route ONLY if not already cached in our 24h routeCache.
+  // 1. Always try to grab fresh real-time cruising altitude/speed/position AND exact flight path trace
+  //    for the clicked aircraft, plus look up the callsign route ONLY if not already cached in 24h routeCache.
   let liveUpdate = null;
   let adsbRoute = null;
+  let trackResult = { points: [], source: 'none' };
   let liveRegistryUsed = false;
 
   const cachedRoute = cleanCs ? routeCache.get(cleanCs) : null;
@@ -995,6 +1126,9 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
         liveUpdate = res;
         liveRegistryUsed = true;
       }
+    }),
+    fetchFlightTrack(cleanHex).then((tr) => {
+      if (tr?.points?.length) trackResult = tr;
     }),
     !hasCachedRoute && cleanCs && !baseFlight?.origin
       ? fetchJson(`https://api.adsbdb.com/v0/callsign/${cleanCs}`, { timeout: 1600 })
@@ -1018,10 +1152,12 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
     ? { ...(baseFlight || {}), ...liveUpdate.flight }
     : baseFlight || {};
 
-  // Fast return if static details are already cached and only live telemetry refreshed
+  // Fast return if static details are already cached and only live telemetry/track refreshed
   if (cached && Date.now() - cached.ts < ENRICH_CACHE_TTL_MS && !adsbRoute) {
     return {
       ...cached.data,
+      trackPoints: trackResult.points,
+      trackSource: trackResult.source,
       liveTelemetry: liveUpdate?.flight
         ? {
             lat: liveUpdate.flight.lat,
@@ -1217,6 +1353,8 @@ export async function enrichFlightDetails({ icao24, callsign, baseFlight = null 
         : 'Estimated from airframe position & airline schedule profile',
       liveRouteSource: adsbRoute ? 'cached/local' : flight.origin ? 'simulated' : 'unavailable',
     },
+    trackPoints: trackResult.points,
+    trackSource: trackResult.source,
     liveTelemetry: liveUpdate?.flight
       ? {
           lat: liveUpdate.flight.lat,

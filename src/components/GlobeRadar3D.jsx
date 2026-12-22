@@ -291,39 +291,69 @@ export default function GlobeRadar3D({
         ctx.restore();
       }
 
-      // 3. Selected flight great-circle arc (solid translucent red from origin to destination)
-      if (st.selectedRoute?.origin && st.selectedRoute?.dest) {
-        ctx.save();
-        ctx.beginPath();
-        path({
-          type: 'LineString',
-          coordinates: [
-            [st.selectedRoute.origin.lon, st.selectedRoute.origin.lat],
-            [st.selectedRoute.dest.lon, st.selectedRoute.dest.lat],
-          ],
-        });
-        ctx.setLineDash([]);
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
+      // 3. Selected flight path (exact flown coordinates if available, plus dashed remaining route)
+      if (st.selectedRoute) {
+        const hasTrack = Array.isArray(st.selectedRoute.trackPoints) && st.selectedRoute.trackPoints.length >= 2;
+        const hasEndpoints = st.selectedRoute.origin?.lat != null && st.selectedRoute.dest?.lat != null;
+        if (hasTrack || hasEndpoints) {
+          ctx.save();
+          if (hasTrack) {
+            const coords = st.selectedRoute.trackPoints.map((p) => [p[1], p[0]]);
+            ctx.beginPath();
+            path({ type: 'LineString', coordinates: coords });
+            ctx.setLineDash([]);
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
+            ctx.lineWidth = 2.6;
+            ctx.stroke();
 
-        const od = geoDistance([st.selectedRoute.origin.lon, st.selectedRoute.origin.lat], centerLonLat);
-        if (od <= Math.PI / 2 - 0.015) {
-          const oxy = projection([st.selectedRoute.origin.lon, st.selectedRoute.origin.lat]);
-          if (oxy) {
-            ctx.fillStyle = '#34d399';
-            ctx.beginPath(); ctx.arc(oxy[0], oxy[1], 4, 0, Math.PI * 2); ctx.fill();
+            if (st.selectedRoute.dest?.lat != null) {
+              const last = coords[coords.length - 1];
+              ctx.beginPath();
+              path({ type: 'LineString', coordinates: [last, [st.selectedRoute.dest.lon, st.selectedRoute.dest.lat]] });
+              ctx.setLineDash([5, 5]);
+              ctx.strokeStyle = 'rgba(239, 68, 68, 0.5)';
+              ctx.lineWidth = 1.6;
+              ctx.stroke();
+            }
+          } else if (hasEndpoints) {
+            ctx.beginPath();
+            path({
+              type: 'LineString',
+              coordinates: [
+                [st.selectedRoute.origin.lon, st.selectedRoute.origin.lat],
+                [st.selectedRoute.dest.lon, st.selectedRoute.dest.lat],
+              ],
+            });
+            ctx.setLineDash([6, 5]);
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
           }
-        }
-        const dd = geoDistance([st.selectedRoute.dest.lon, st.selectedRoute.dest.lat], centerLonLat);
-        if (dd <= Math.PI / 2 - 0.015) {
-          const dxy = projection([st.selectedRoute.dest.lon, st.selectedRoute.dest.lat]);
-          if (dxy) {
-            ctx.fillStyle = '#ef4444';
-            ctx.beginPath(); ctx.arc(dxy[0], dxy[1], 4, 0, Math.PI * 2); ctx.fill();
+
+          if (st.selectedRoute.origin?.lat != null) {
+            const od = geoDistance([st.selectedRoute.origin.lon, st.selectedRoute.origin.lat], centerLonLat);
+            if (od <= Math.PI / 2 - 0.015) {
+              const oxy = projection([st.selectedRoute.origin.lon, st.selectedRoute.origin.lat]);
+              if (oxy) {
+                ctx.setLineDash([]);
+                ctx.fillStyle = '#34d399';
+                ctx.beginPath(); ctx.arc(oxy[0], oxy[1], 4, 0, Math.PI * 2); ctx.fill();
+              }
+            }
           }
+          if (st.selectedRoute.dest?.lat != null) {
+            const dd = geoDistance([st.selectedRoute.dest.lon, st.selectedRoute.dest.lat], centerLonLat);
+            if (dd <= Math.PI / 2 - 0.015) {
+              const dxy = projection([st.selectedRoute.dest.lon, st.selectedRoute.dest.lat]);
+              if (dxy) {
+                ctx.setLineDash([]);
+                ctx.fillStyle = '#ef4444';
+                ctx.beginPath(); ctx.arc(dxy[0], dxy[1], 4, 0, Math.PI * 2); ctx.fill();
+              }
+            }
+          }
+          ctx.restore();
         }
-        ctx.restore();
       }
 
       // 4. Ships & Navy Fleet
@@ -386,13 +416,12 @@ export default function GlobeRadar3D({
         }
       }
 
-      // 5b. Flight Tracks: full red 50%-opacity origin → destination arcs
-      // Shown for visible airborne flights (capped for smooth FPS) when Flight Tracks is checked,
-      // AND automatically for the currently selected flight even when unchecked.
+      // 5b. Flight Tracks: prefer ACTUAL recorded flight path coordinates (f.trail / trackPoints)
+      // in translucent red (50% opacity); fall back to dashed arc only when < 2 breadcrumbs exist yet.
       if (st.layers.flights && (st.showFlightTracks || st.selectedFlight)) {
         ctx.save();
         let drawnTracks = 0;
-        const MAX_BG_TRACKS = 180;
+        const MAX_BG_TRACKS = 220;
         const selId = st.selectedFlight?.icao24;
 
         for (let i = 0; i < st.flights.length; i++) {
@@ -402,7 +431,28 @@ export default function GlobeRadar3D({
           if (!isSel && drawnTracks >= MAX_BG_TRACKS) continue;
 
           // Selected flight with real selectedRoute already draws in step 3 above
-          if (isSel && st.selectedRoute?.origin && st.selectedRoute?.dest) continue;
+          if (isSel && (st.selectedRoute?.trackPoints?.length >= 2 || (st.selectedRoute?.origin && st.selectedRoute?.dest))) continue;
+
+          const realPts = st.resolvedRoutes?.[f.icao24]?.trackPoints?.length >= 2
+            ? st.resolvedRoutes[f.icao24].trackPoints
+            : Array.isArray(f.trail) && f.trail.length >= 2
+              ? f.trail
+              : null;
+
+          if (realPts) {
+            if (!isSel) {
+              const dFlight = geoDistance([f.lon, f.lat], centerLonLat);
+              if (dFlight > Math.PI / 2 - 0.015) continue;
+            }
+            ctx.beginPath();
+            path({ type: 'LineString', coordinates: realPts.map((p) => [p[1], p[0]]) });
+            ctx.setLineDash([]);
+            ctx.strokeStyle = isSel ? 'rgba(239, 68, 68, 0.9)' : 'rgba(239, 68, 68, 0.5)';
+            ctx.lineWidth = isSel ? 2.5 : 1.3;
+            ctx.stroke();
+            if (!isSel) drawnTracks++;
+            continue;
+          }
 
           const arc = resolveFlightArc(f, st.resolvedRoutes);
           if (!arc) continue;
@@ -420,25 +470,27 @@ export default function GlobeRadar3D({
               [arc.dest.lon, arc.dest.lat],
             ],
           });
-          ctx.setLineDash([]);
-          ctx.strokeStyle = isSel ? 'rgba(239, 68, 68, 0.85)' : 'rgba(239, 68, 68, 0.5)';
-          ctx.lineWidth = isSel ? 2.4 : 1.05;
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = isSel ? 'rgba(239, 68, 68, 0.7)' : 'rgba(239, 68, 68, 0.32)';
+          ctx.lineWidth = isSel ? 2 : 1;
           ctx.stroke();
 
           const od = geoDistance([arc.origin.lon, arc.origin.lat], centerLonLat);
           if (od <= Math.PI / 2 - 0.015) {
             const oxy = projection([arc.origin.lon, arc.origin.lat]);
             if (oxy) {
-              ctx.fillStyle = isSel ? '#34d399' : 'rgba(52, 211, 153, 0.65)';
-              ctx.beginPath(); ctx.arc(oxy[0], oxy[1], isSel ? 4 : 2.1, 0, Math.PI * 2); ctx.fill();
+              ctx.setLineDash([]);
+              ctx.fillStyle = isSel ? '#34d399' : 'rgba(52, 211, 153, 0.6)';
+              ctx.beginPath(); ctx.arc(oxy[0], oxy[1], isSel ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
             }
           }
           const dd = geoDistance([arc.dest.lon, arc.dest.lat], centerLonLat);
           if (dd <= Math.PI / 2 - 0.015) {
             const dxy = projection([arc.dest.lon, arc.dest.lat]);
             if (dxy) {
-              ctx.fillStyle = isSel ? '#ef4444' : 'rgba(239, 68, 68, 0.72)';
-              ctx.beginPath(); ctx.arc(dxy[0], dxy[1], isSel ? 4 : 2.1, 0, Math.PI * 2); ctx.fill();
+              ctx.setLineDash([]);
+              ctx.fillStyle = isSel ? '#ef4444' : 'rgba(239, 68, 68, 0.65)';
+              ctx.beginPath(); ctx.arc(dxy[0], dxy[1], isSel ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
             }
           }
 
@@ -601,7 +653,7 @@ export default function GlobeRadar3D({
   const handleWheel = (e) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.15 : 0.87;
-    scaleFactorRef.current = Math.max(0.75, Math.min(20.0, scaleFactorRef.current * factor));
+    scaleFactorRef.current = Math.max(0.75, Math.min(40.0, scaleFactorRef.current * factor));
   };
 
   return (

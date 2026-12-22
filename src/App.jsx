@@ -232,10 +232,16 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         setSelectedDetails(data);
-        if (data.route?.origin && data.route?.dest) {
+        if ((data.route?.origin && data.route?.dest) || (Array.isArray(data.trackPoints) && data.trackPoints.length >= 2)) {
           setResolvedRoutes((prev) => ({
             ...prev,
-            [flight.icao24]: { origin: data.route.origin, dest: data.route.dest },
+            [flight.icao24]: {
+              origin: data.route?.origin || prev[flight.icao24]?.origin || null,
+              dest: data.route?.dest || prev[flight.icao24]?.dest || null,
+              trackPoints: Array.isArray(data.trackPoints) && data.trackPoints.length >= 2
+                ? data.trackPoints
+                : prev[flight.icao24]?.trackPoints || [],
+            },
           }));
         }
         if (data.liveTelemetry) {
@@ -360,10 +366,22 @@ export default function App() {
   }), [trains, q, regionFilter, countryFilter, ownershipFilter, statusFilter]);
 
   const activeRoute = useMemo(() => {
-    if (selectedDetails?.route?.origin && selectedDetails?.route?.dest) return selectedDetails.route;
-    if (selectedFlight?.origin && selectedFlight?.dest) return { origin: selectedFlight.origin, dest: selectedFlight.dest };
+    const tp = selectedDetails?.trackPoints?.length >= 2
+      ? selectedDetails.trackPoints
+      : selectedFlight?.icao24
+        ? resolvedRoutes[selectedFlight.icao24]?.trackPoints || null
+        : null;
+    if (selectedDetails?.route?.origin && selectedDetails?.route?.dest) {
+      return { ...selectedDetails.route, trackPoints: tp };
+    }
+    if (selectedFlight?.origin && selectedFlight?.dest) {
+      return { origin: selectedFlight.origin, dest: selectedFlight.dest, trackPoints: tp };
+    }
+    if (tp && tp.length >= 2) {
+      return { origin: null, dest: null, trackPoints: tp };
+    }
     return null;
-  }, [selectedDetails, selectedFlight]);
+  }, [selectedDetails, selectedFlight, resolvedRoutes]);
 
   const activeFeedCount = Object.keys(sourceCounts || {}).filter((k) => k !== 'simulated').length;
   const sourceLabel =
